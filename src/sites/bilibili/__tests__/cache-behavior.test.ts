@@ -21,7 +21,7 @@ const NO_ADS = '{"segments":[]}';
 /** 共享同一个 storage 区域的依赖组：多次 analyzeVideo 之间可以核对缓存内容。 */
 function setup(overrides: DepsOverrides = {}) {
   const area = createMemoryStorageArea();
-  const cache = createStorageCache(area, () => 1000);
+  const cache = createStorageCache(area);
   // 默认用「无广告」响应：两个分块都完整成功，结果才会进缓存。
   const deps = { ...makeDeps({ llm: makeLlm(NO_ADS), ...overrides }), cache };
   return { area, cache, deps };
@@ -115,7 +115,7 @@ describe("缓存行为", () => {
         llm: firstLlm,
         client: makeClient({ getPlayer: vi.fn(async () => noSubtitlePlayer) })
       }),
-      cache: createStorageCache(area, () => 1000)
+      cache: createStorageCache(area)
     };
     const danmakuResult = await analyzeVideo({ bvid: "BV1test", page: 1 }, firstDeps);
     expect(danmakuResult.mode).toBe("danmaku");
@@ -128,7 +128,7 @@ describe("缓存行为", () => {
         llm: secondLlm,
         client: makeClient({ getPlayer: vi.fn(async () => noSubtitlePlayer) })
       }),
-      cache: createStorageCache(area, () => 1000)
+      cache: createStorageCache(area)
     };
     const reused = await analyzeVideo({ bvid: "BV1test", page: 1 }, secondDeps);
     expect(reused).toEqual(danmakuResult);
@@ -141,7 +141,7 @@ describe("缓存行为", () => {
         llm: thirdLlm,
         client: makeClient({ getPlayer: vi.fn(async () => withSubtitlePlayer) })
       }),
-      cache: createStorageCache(area, () => 1000)
+      cache: createStorageCache(area)
     };
     const full = await analyzeVideo({ bvid: "BV1test", page: 1 }, thirdDeps);
     expect(full.mode).toBe("full");
@@ -163,7 +163,7 @@ describe("缓存行为", () => {
     const firstLlm = makeLlm(NO_ADS);
     const firstDeps = {
       ...makeDeps({ llm: firstLlm, client }),
-      cache: createStorageCache(area, () => 1000)
+      cache: createStorageCache(area)
     };
     const first = await analyzeVideo({ bvid: "BV1test", page: 1 }, firstDeps);
     expect(first.mode).toBe("danmaku");
@@ -181,7 +181,7 @@ describe("缓存行为", () => {
           getSubtitle: vi.fn(async () => [])
         })
       }),
-      cache: createStorageCache(area, () => 1000)
+      cache: createStorageCache(area)
     };
     const second = await analyzeVideo({ bvid: "BV1test", page: 1 }, secondDeps);
     expect(second).toEqual(first);
@@ -206,9 +206,9 @@ describe("缓存行为", () => {
     expect((llm.complete as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(4);
   });
 
-  it("5 分钟内字幕变化仍复用缓存", async () => {
+  it("字幕变化后仍复用同一条视频的缓存", async () => {
     const area = createMemoryStorageArea();
-    const cache = createStorageCache(area, () => 1_000);
+    const cache = createStorageCache(area);
     const llm = makeLlm(NO_ADS);
     const changedCues = cues.map((cue, index) =>
       index === 0 ? { ...cue, text: `${cue.text}（修订）` } : cue
@@ -223,7 +223,7 @@ describe("缓存行为", () => {
     };
     const first = await analyzeVideo({ bvid: "BV1test", page: 1 }, firstDeps);
 
-    // 刷新前后字幕被修订的概率很低，5 分钟内按同一份证据处理。
+    // 字幕与弹幕不参与缓存键：同一条视频重新打开时直接复用长期缓存。
     const secondDeps = {
       ...makeDeps({
         llm,

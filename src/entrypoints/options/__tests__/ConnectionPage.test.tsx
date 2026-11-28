@@ -570,5 +570,6 @@ describe("ConnectionPage", () => {
       sendMessage.mock.calls.some((call) => (call[0] as { type: string }).type === "cache.clear")
     ).toBe(true);
     expect(el.textContent).toContain("分析缓存已清除");
+    expect(el.textContent).toContain("缓存最多占用 2 MB");
   });
 });

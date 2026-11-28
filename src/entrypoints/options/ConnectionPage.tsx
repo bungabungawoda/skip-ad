@@ -243,6 +243,7 @@ export function ConnectionPage(): JSX.Element {
         >
           {cacheBusy ? t("connection.cacheClearing") : t("connection.cacheClear")}
         </Button>
+        <p className="text-caption text-muted-foreground">{t("connection.cacheHint")}</p>
         {cacheStatus && (
           <p
             role="status"

@@ -81,7 +81,7 @@ function makeFetch(): typeof fetch {
 function makeServices(llm: LlmClient): AnalysisServices {
   return {
     llm,
-    cache: createStorageCache(createMemoryStorageArea(), () => 1_000),
+    cache: createStorageCache(createMemoryStorageArea()),
     readSettings: async () => ({
       policy: DEFAULT_POLICY,
       llmConfigured: true,

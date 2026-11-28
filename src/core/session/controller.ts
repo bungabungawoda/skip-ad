@@ -376,7 +376,7 @@ export class SessionController {
       return null;
     }
     // 平台广告期间 <video> 的时长与播放位置描述的是广告，不是正片：
-    // 这时启动分析会把几十秒的广告时长当成整条视频，结果还会被缓存 5 分钟。
+    // 这时启动分析会把几十秒的广告时长当成整条视频，错误结果还会长期留在缓存里。
     // tick 每 500ms 一次，广告结束后自然会重新发起。
     if (this.platformAd?.shouldSuspendSegments()) return null;
 

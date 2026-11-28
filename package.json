@@ -7,8 +7,9 @@
   "license": "MIT",
   "scripts": {
     "dev": "wxt",
-    "build": "wxt build",
-    "build:release": "NODE_ENV=production wxt build --mode release",
+    "check": "npm run lint && npm run typecheck",
+    "build": "npm run check && wxt build",
+    "build:release": "npm run check && NODE_ENV=production wxt build --mode release",
     "prepare": "wxt prepare",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",

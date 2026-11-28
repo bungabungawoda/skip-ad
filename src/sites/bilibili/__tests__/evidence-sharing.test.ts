@@ -50,7 +50,7 @@ describe("证据取数", () => {
   it("连续对话链路与决策链路共用一次取数与一次信号计算", async () => {
     const client = makeClient();
     const signal = new AbortController().signal;
-    const cache = () => createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = () => createStorageCache(createMemoryStorageArea());
 
     await Promise.all([
       analyzeVideo(
@@ -86,7 +86,7 @@ describe("证据取数", () => {
         {
           ...makeDeps({ client }),
           signal,
-          cache: createStorageCache(createMemoryStorageArea(), () => 1_000)
+          cache: createStorageCache(createMemoryStorageArea())
         }
       );
 

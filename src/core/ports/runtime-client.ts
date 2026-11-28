@@ -212,9 +212,9 @@ export function createRuntimeCache(): CacheStore {
         () => sendRuntime<boolean>({ type: "cache.clear" }),
         false
       ),
-    trimExpired: () =>
+    trim: () =>
       cacheCall(
-        "清理过期",
+        "整理",
         null,
         () => sendRuntime<number>({ type: "cache.trim" }),
         0

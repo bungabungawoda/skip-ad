@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  CACHE_FORMAT_KEY,
+  CACHE_FORMAT_VERSION,
   CACHE_INDEX_KEY,
   CACHE_PREFIX,
   createStorageCache,
   makeCacheKey,
-  type CacheEntry,
-  type StorageAreaLike
+  type CacheEntry
 } from "../store";
 import type { AnalysisResult } from "../../../analysis/types";
 import type { VideoKey } from "../../../plugin/types";
+import { createMemoryStorageArea } from "../../../../../tests/helpers/memory-storage";
 
-function result(bvid = "BV1"): AnalysisResult {
+function result(bvid = "BVSynthetic001"): AnalysisResult {
   const video: VideoKey = { site: "bilibili", videoId: bvid, partId: "1" };
   return {
     videoKey: bvid,
@@ -26,167 +28,187 @@ function entry(createdAt = 0): CacheEntry {
   return { result: result(), createdAt };
 }
 
+function indexOf(data: Map<string, unknown>): Record<string, { createdAt: number; bytes: number }> {
+  return data.get(CACHE_INDEX_KEY) as Record<string, { createdAt: number; bytes: number }>;
+}
+
+const encoder = new TextEncoder();
+const bytes = (value: unknown): number => encoder.encode(JSON.stringify(value)).byteLength;
+
+/** 和 store 的计费口径一致：索引本身、索引键名、缓存条目及其在索引里的键名。 */
+function totalBytes(index: Record<string, { createdAt: number; bytes: number }>): number {
+  let total =
+    bytes({ [CACHE_INDEX_KEY]: index, [CACHE_FORMAT_KEY]: CACHE_FORMAT_VERSION }) +
+    bytes(CACHE_INDEX_KEY) +
+    bytes(CACHE_FORMAT_KEY);
+  for (const [key, entry] of Object.entries(index)) {
+    total += entry.bytes + bytes(key);
+  }
+  return total;
+}
+
 describe("cache store", () => {
   it("builds stable cache keys", () => {
     expect(
-      makeCacheKey({ key: { site: "bilibili", videoId: "BV1", partId: "2" }, analyzerId: "bilibili", analyzerVersion: "1", model: "m", promptVersion: "v1" })
-    ).toBe("bilibili:BV1:2:bilibili:1:m:v1");
+      makeCacheKey({
+        key: { site: "bilibili", videoId: "BVSynthetic001", partId: "2" },
+        analyzerId: "bilibili",
+        analyzerVersion: "1",
+        model: "m",
+        promptVersion: "v1"
+      })
+    ).toBe("bilibili:BVSynthetic001:2:bilibili:1:m:v1");
   });
 
   it("stores, deletes, and clears storage entries", async () => {
-    const data = new Map<string, unknown>();
-    const area: StorageAreaLike = {
-      async get(keys) {
-        if (keys === null) return Object.fromEntries(data);
-        const list = Array.isArray(keys) ? keys : [keys ?? ""];
-        return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, data.get(key)]));
-      },
-      async set(items) {
-        for (const [key, value] of Object.entries(items)) data.set(key, value);
-      },
-      async remove(keys) {
-        for (const key of Array.isArray(keys) ? keys : [keys]) data.delete(key);
-      }
-    };
-    const now = 0;
-    const cache = createStorageCache(area, () => now);
-    await cache.set("k", entry(now));
+    const area = createMemoryStorageArea();
+    const cache = createStorageCache(area);
+    await cache.set("k", entry());
     expect(await cache.get("k")).not.toBeNull();
     await cache.delete("k");
     expect(await cache.get("k")).toBeNull();
-    await cache.set("k2", entry(now));
+    await cache.set("k2", entry());
     await cache.clear();
     expect(await cache.get("k2")).toBeNull();
   });
 
-  it("缓存 5 分钟后过期", async () => {
-    const data = new Map<string, unknown>();
-    const area: StorageAreaLike = {
-      async get(keys) {
-        if (keys === null) return Object.fromEntries(data);
-        const list = Array.isArray(keys) ? keys : [keys ?? ""];
-        return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, data.get(key)]));
-      },
-      async set(items) {
-        for (const [key, value] of Object.entries(items)) data.set(key, value);
-      },
-      async remove(keys) {
-        for (const key of Array.isArray(keys) ? keys : [keys]) data.delete(key);
+  it("结果长期保存，不再随时间过期", async () => {
+    const area = createMemoryStorageArea();
+    const cache = createStorageCache(area);
+    await cache.set("k", entry(0));
+    // createdAt 是很久以前也不影响读取；只有手动清除或大小淘汰才删除。
+    expect(await cache.get("k")).toMatchObject({ createdAt: 0 });
+  });
+
+  it("只保存视频标识与广告区间所需字段，不落盘证据和理由", async () => {
+    const area = createMemoryStorageArea();
+    const cache = createStorageCache(area);
+    const verbose = result();
+    verbose.segments = [
+      {
+        start: 10,
+        end: 20,
+        kind: "sponsor",
+        confidence: 0.9,
+        evidence: ["真实字幕证据不应进缓存"],
+        reason: "详细判定理由不应进缓存",
+        families: ["ad_word"],
+        status: "closed"
       }
-    };
-    let now = 0;
-    const cache = createStorageCache(area, () => now);
-    await cache.set("k", entry(now));
-    now = 5 * 60 * 1_000;
-    expect(await cache.get("k")).not.toBeNull();
-    now = 5 * 60 * 1_000 + 1;
+    ];
+    await cache.set("k", { result: verbose, createdAt: 1 });
+
+    const stored = area.data.get(`${CACHE_PREFIX}k`) as CacheEntry;
+    expect(stored.result.segments[0]).toEqual({
+      start: 10,
+      end: 20,
+      kind: "sponsor",
+      confidence: 0.9,
+      evidence: [],
+      reason: "",
+      families: ["ad_word"],
+      status: "closed"
+    });
+    expect(JSON.stringify(stored)).not.toContain("真实字幕证据");
+    expect(JSON.stringify(stored)).not.toContain("详细判定理由");
+  });
+
+  it("首次使用新版缓存时清掉旧格式条目", async () => {
+    const area = createMemoryStorageArea();
+    area.data.set(`${CACHE_PREFIX}legacy`, entry());
+    area.data.set(CACHE_INDEX_KEY, { legacy: 0 });
+
+    const cache = createStorageCache(area);
+    expect(await cache.get("legacy")).toBeNull();
+    expect(area.data.has(`${CACHE_PREFIX}legacy`)).toBe(false);
+    expect(area.data.get(CACHE_FORMAT_KEY)).toBe(CACHE_FORMAT_VERSION);
+  });
+
+  it("超过上限时删掉最旧的条目，把空间留给新结果", async () => {
+    const area = createMemoryStorageArea();
+    const seed = createStorageCache(area, { maxBytes: 1_000_000 });
+    await seed.set("a", entry(1));
+    await seed.set("b", entry(2));
+    const twoEntries = totalBytes(indexOf(area.data));
+
+    const cache = createStorageCache(area, { maxBytes: twoEntries + 20 });
+    await cache.set("c", entry(3));
+    expect(await cache.get("a")).toBeNull();
+    expect(await cache.get("b")).not.toBeNull();
+    expect(await cache.get("c")).not.toBeNull();
+  });
+
+  it("单条结果本身就超过上限时不写入", async () => {
+    const area = createMemoryStorageArea();
+    const cache = createStorageCache(area, { maxBytes: 50 });
+    await cache.set("k", entry());
     expect(await cache.get("k")).toBeNull();
-  });
-});
-
-describe("缓存过期清理", () => {
-  function areaOf(data: Map<string, unknown>): StorageAreaLike {
-    return {
-      async get(keys) {
-        if (keys === null) return Object.fromEntries(data);
-        const list = Array.isArray(keys) ? keys : [keys ?? ""];
-        return Object.fromEntries(
-          list.filter((key) => data.has(key)).map((key) => [key, data.get(key)])
-        );
-      },
-      async set(items) {
-        for (const [key, value] of Object.entries(items)) data.set(key, value);
-      },
-      async remove(keys) {
-        for (const key of Array.isArray(keys) ? keys : [keys]) data.delete(key);
-      }
-    };
-  }
-
-  it("写入时顺便清掉过期条目，不用等同键再读", async () => {
-    const data = new Map<string, unknown>();
-    const area = areaOf(data);
-    let now = 0;
-    const cache = createStorageCache(area, () => now);
-    await cache.set("a", entry(now));
-    now = 6 * 60 * 1_000;
-    // 触发写入，让清理发生；"a" 从来没有被读过。
-    await cache.set("b", entry(now));
-    expect(data.has(`${CACHE_PREFIX}a`)).toBe(false);
-    expect(data.has(`${CACHE_PREFIX}b`)).toBe(true);
+    expect(indexOf(area.data)).toEqual({});
   });
 
-  it("trimExpired 只删索引里的过期项", async () => {
-    const data = new Map<string, unknown>();
-    const area = areaOf(data);
-    let now = 0;
-    const cache = createStorageCache(area, () => now);
-    await cache.set("a", entry(now));
-    now = 6 * 60 * 1_000;
-    expect(await cache.trimExpired()).toBe(1);
-    expect(data.has(`${CACHE_PREFIX}a`)).toBe(false);
-    expect(data.get(CACHE_INDEX_KEY)).toEqual({});
-    // 再清一次没有可删的。
-    expect(await cache.trimExpired()).toBe(0);
+  it("trim 在启动时清掉超过上限的旧条目", async () => {
+    const area = createMemoryStorageArea();
+    const seed = createStorageCache(area, { maxBytes: 1_000_000 });
+    await seed.set("a", entry(1));
+    await seed.set("b", entry(2));
+    const sizes = indexOf(area.data);
+    const withoutOldest = totalBytes(indexOf(area.data)) - sizes.a!.bytes - bytes("a") + 20;
+
+    const cache = createStorageCache(area, { maxBytes: withoutOldest });
+    expect(await cache.trim()).toBe(1);
+    expect(await cache.get("a")).toBeNull();
+    expect(await cache.get("b")).not.toBeNull();
   });
 
-  it("没有索引时只按索引清理，不扫整个 storage 补建", async () => {
-    const data = new Map<string, unknown>();
-    data.set(`${CACHE_PREFIX}legacy`, entry(0));
-    const area = areaOf(data);
-    const cache = createStorageCache(area, () => 6 * 60 * 1_000);
-    expect(await cache.trimExpired()).toBe(0);
-    // 没有索引的遗留条目不动：清理只走索引，避免每次启动扫全部 storage。
-    expect(data.has(`${CACHE_PREFIX}legacy`)).toBe(true);
-    expect(data.has(CACHE_INDEX_KEY)).toBe(false);
-  });
-
-  it("清空会连索引一起删掉", async () => {
-    const data = new Map<string, unknown>();
-    const area = areaOf(data);
-    const cache = createStorageCache(area, () => 0);
-    await cache.set("a", entry(0));
-    await cache.clear();
-    expect([...data.keys()]).toEqual([]);
+  it("清空会连索引和索引外的缓存条目一起删掉", async () => {
+    const area = createMemoryStorageArea();
+    const cache = createStorageCache(area);
+    await cache.set("a", entry());
+    area.data.set(`${CACHE_PREFIX}orphan`, entry());
+    await expect(cache.clear()).resolves.toBe(true);
+    expect([...area.data.keys()].filter((key) => key.startsWith(CACHE_PREFIX))).toEqual([]);
+    expect(area.data.get(CACHE_INDEX_KEY)).toEqual({});
   });
 
   it("删除数据失败时保留索引，返回 false", async () => {
-    const data = new Map<string, unknown>();
+    const area = createMemoryStorageArea();
     const remove = vi.fn(async () => {
       throw new Error("storage 删除失败");
     });
-    const areaWithFailure = { ...areaOf(data), remove };
-    const cache = createStorageCache(areaWithFailure, () => 0);
-    await cache.set("a", entry(0));
+    const cache = createStorageCache({ ...area, remove });
+    await cache.set("a", entry());
     await expect(cache.delete("a")).resolves.toBe(false);
-    expect(data.get(CACHE_INDEX_KEY)).toEqual({ a: 0 });
-    expect(data.has(`${CACHE_PREFIX}a`)).toBe(true);
+    expect(indexOf(area.data).a).toBeDefined();
+    expect(area.data.has(`${CACHE_PREFIX}a`)).toBe(true);
   });
 
   it("清空失败时保留索引和数据", async () => {
-    const data = new Map<string, unknown>();
+    const area = createMemoryStorageArea();
     const remove = vi.fn(async () => {
       throw new Error("storage 清空失败");
     });
-    const areaWithFailure = { ...areaOf(data), remove };
-    const cache = createStorageCache(areaWithFailure, () => 0);
-    await cache.set("a", entry(0));
+    const cache = createStorageCache({ ...area, remove });
+    await cache.set("a", entry());
     await expect(cache.clear()).resolves.toBe(false);
-    expect(data.get(CACHE_INDEX_KEY)).toEqual({ a: 0 });
-    expect(data.has(`${CACHE_PREFIX}a`)).toBe(true);
+    expect(indexOf(area.data).a).toBeDefined();
+    expect(area.data.has(`${CACHE_PREFIX}a`)).toBe(true);
   });
 
-  it("清理过期条目失败时保留索引，下一轮还能重试", async () => {
-    const data = new Map<string, unknown>();
-    let now = 0;
+  it("大小清理失败时保留索引，下一轮还能重试", async () => {
+    const area = createMemoryStorageArea();
+    const seed = createStorageCache(area, { maxBytes: 1_000_000 });
+    await seed.set("a", entry(1));
+    await seed.set("b", entry(2));
+    const sizes = indexOf(area.data);
     const remove = vi.fn(async () => {
       throw new Error("storage 清理失败");
     });
-    const cache = createStorageCache({ ...areaOf(data), remove }, () => now);
-    await cache.set("a", entry(now));
-    now = 6 * 60 * 1_000;
-    await expect(cache.trimExpired()).resolves.toBe(0);
-    expect(data.get(CACHE_INDEX_KEY)).toEqual({ a: 0 });
-    expect(data.has(`${CACHE_PREFIX}a`)).toBe(true);
+    const cache = createStorageCache(
+      { ...area, remove },
+      { maxBytes: totalBytes(indexOf(area.data)) - sizes.a!.bytes - bytes("a") + 20 }
+    );
+    await expect(cache.trim()).resolves.toBe(0);
+    expect(indexOf(area.data).a).toBeDefined();
+    expect(area.data.has(`${CACHE_PREFIX}a`)).toBe(true);
   });
 });

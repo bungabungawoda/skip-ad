@@ -14,7 +14,7 @@ import { CACHE_PREFIX, createStorageCache, type CacheStore } from "../../../core
 /**
  * YouTube 字幕分析端到端（LLM 全部 mock）：
  * 正常赞助段、多个赞助段、自我推广、整期产品主题、无字幕、空字幕、
- * 跨分块广告、5 分钟内复用缓存、缓存命中不重复分析。
+ * 跨分块广告、同视频复用缓存、缓存命中不重复分析。
  */
 
 vi.mock("../player-bridge", () => ({
@@ -125,7 +125,7 @@ function setup(overrides: SetupOverrides = {}) {
   const area = createMemoryStorageArea();
   const store = (overrides.cache ??
     (() => {
-      const created = createStorageCache(area, () => 1_000) as unknown as CacheWithEntries;
+      const created = createStorageCache(area) as unknown as CacheWithEntries;
       created.entries = area.data;
       return created;
     })()) as CacheWithEntries;
@@ -322,7 +322,7 @@ describe("YouTube 字幕分析（mock LLM）", () => {
     mountPage();
     stubFetch(SPONSOR_JSON3);
     const llm = makeLlm(SPONSOR_RESPONSE);
-    const cache = createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = createStorageCache(createMemoryStorageArea());
     const first = setup({ llm, cache });
     await first.run();
     const second = setup({ llm, cache });
@@ -339,7 +339,7 @@ describe("YouTube 字幕分析（mock LLM）", () => {
     }));
     vi.stubGlobal("fetch", fetchMock);
     const llm = makeLlm(SPONSOR_RESPONSE);
-    const cache = createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = createStorageCache(createMemoryStorageArea());
     const first = setup({ llm, cache });
     await first.run();
     const second = setup({ llm, cache });
@@ -348,7 +348,7 @@ describe("YouTube 字幕分析（mock LLM）", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("5 分钟内字幕变化仍命中缓存，不重复分析", async () => {
+  it("字幕变化后仍命中同一条视频的缓存，不重复分析", async () => {
     mountPage();
     let payload: unknown = SPONSOR_JSON3;
     const fetchMock = vi.fn(async () => ({
@@ -357,11 +357,11 @@ describe("YouTube 字幕分析（mock LLM）", () => {
     }));
     vi.stubGlobal("fetch", fetchMock);
     const llm = makeLlm(SPONSOR_RESPONSE);
-    const cache = createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = createStorageCache(createMemoryStorageArea());
     const first = setup({ llm, cache });
     await first.run();
 
-    // 刷新前后字幕被修订的概率很低，5 分钟内按同一份证据处理。
+    // 字幕不参与缓存键：同一条视频重新打开时直接复用长期缓存。
     payload = json3([
       [0, 5, "大家好欢迎观看"],
       [5, 5, "本期视频由另一家品牌赞助"],
@@ -426,7 +426,7 @@ describe("YouTube 字幕分析（mock LLM）", () => {
       kindPromptOverrides: { sponsor: "自定义商单定义" }
     };
     const llm = makeLlm(SPONSOR_RESPONSE);
-    const cache = createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = createStorageCache(createMemoryStorageArea());
     const first = setup({ llm, cache, policy });
     await first.run();
     const second = setup({ llm, cache, policy });

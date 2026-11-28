@@ -16,9 +16,9 @@ The extension has no developer server and does not collect or sell your data. Wh
 | --- | --- | --- | --- |
 | Provider, model name, API address, site switches, ad-type settings | Remember your settings | Extension storage (`chrome.storage.local`) | No |
 | API key | Authenticate requests to the provider | Extension storage; sent in request headers | Yes, only to the provider you choose |
-| Bilibili video title, creator, description, chapters, captions, comment sample | Detect sponsored segments in the video | Analysis requests and analysis cache only | Yes, to the model provider you choose |
-| YouTube video ID, duration, captions | Detect sponsored segments in the video | Analysis requests and analysis cache only | Yes, to the model provider you choose |
-| Analysis results and cache | Draw segments, perform skips, avoid repeat analysis | Extension storage | No; cache expires automatically and can be cleared |
+| Bilibili video title, creator, description, chapters, captions, comment sample | Detect sponsored segments in the video | Analysis requests only | Yes, to the model provider you choose |
+| YouTube video ID, duration, captions | Detect sponsored segments in the video | Analysis requests only | Yes, to the model provider you choose |
+| Analysis results and cache | Draw segments, perform skips, avoid repeat analysis | Extension storage; video ID, ad intervals and minimal decision fields | No; capped at 2 MB, oldest entries removed automatically, and can be cleared manually |
 | Segments skipped, time skipped, undo count | Local statistics | Extension storage | No |
 
 The extension does not process account passwords, cookie contents, browsing history, location, contacts, payment information, or health information. It does not read or save cookies. When it calls Bilibili or YouTube site APIs, the browser handles sign-in state under each site's normal rules.
@@ -69,7 +69,7 @@ Without an AI service configured, YouTube platform-ad skipping still works; in-v
 ## 4. Retention
 
 - Local settings and API keys: kept until you disconnect, clear them, or uninstall the extension.
-- Analysis cache: expires automatically according to the extension code and can be cleared manually in Settings.
+- Analysis cache: uses at most 2 MB; the oldest entries are removed automatically when the limit is reached, and it can be cleared manually in Settings.
 - Skip statistics: kept until you clear them or uninstall the extension.
 - Extension author: no data is retained.
 
@@ -134,9 +134,9 @@ The extension follows the Chrome Web Store User Data Policy's Limited Use requir
 | --- | --- | --- | --- |
 | 服务商、模型名、API 地址、站点开关、类型策略 | 记住你的设置 | 浏览器扩展存储 `chrome.storage.local` | 否 |
 | API Key | 请求服务商接口时做身份验证 | 浏览器扩展存储；请求时放在请求头里 | 是，只发给你选定的服务商 |
-| B 站视频标题、UP 主、简介、章节、字幕、弹幕样本 | 判断视频内的推广片段 | 只放在分析请求和分析缓存里 | 是，发给你选定的模型服务商 |
-| YouTube 视频 ID、时长、字幕 | 判断视频内的推广片段 | 只放在分析请求和分析缓存里 | 是，发给你选定的模型服务商 |
-| 分析结果和缓存 | 画出片段、执行跳过、避免重复分析 | 浏览器扩展存储 | 否；缓存会自动过期，也可以手动清除 |
+| B 站视频标题、UP 主、简介、章节、字幕、弹幕样本 | 判断视频内的推广片段 | 只放在分析请求里 | 是，发给你选定的模型服务商 |
+| YouTube 视频 ID、时长、字幕 | 判断视频内的推广片段 | 只放在分析请求里 | 是，发给你选定的模型服务商 |
+| 分析结果和缓存 | 画出片段、执行跳过、避免重复分析 | 浏览器扩展存储；只含视频标识、广告区间和最少判定字段 | 否；最多占用 2 MB，超出后自动删除最旧结果，也可以手动清除 |
 | 跳过段数、跳过时长、撤销次数 | 本机统计 | 浏览器扩展存储 | 否 |
 
 本扩展不处理账号密码、Cookie 内容、浏览历史、位置、通讯录、支付信息或健康信息。扩展不读取、不保存 Cookie；访问哔哩哔哩和 YouTube 的站内接口时，登录态由浏览器按站点规则处理。
@@ -187,7 +187,7 @@ The extension follows the Chrome Web Store User Data Policy's Limited Use requir
 ## 4. 保存期限
 
 - 本地设置和 API Key：保存到你主动断开、清除或卸载扩展。
-- 分析缓存：按扩展代码里的过期时间自动清理，也可以在设置页手动清除。
+- 分析缓存：最多占用 2 MB，超出后自动删除最旧的结果，也可以随时在设置页手动清除。
 - 跳过统计：保存到你手动清除或卸载扩展。
 - 扩展作者侧：不保存任何数据。
 

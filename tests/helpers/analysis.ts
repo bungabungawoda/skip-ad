@@ -119,7 +119,7 @@ export function makeDeps(overrides: DepsOverrides = {}): AnalyzeDeps {
   return {
     client: overrides.client ?? makeClient(),
     llm: overrides.llm ?? makeLlm(),
-    cache: createStorageCache(createMemoryStorageArea(), () => 1_000),
+    cache: createStorageCache(createMemoryStorageArea()),
     policy: overrides.policy ?? DEFAULT_POLICY,
     promptVersion: "v1",
     model: "test-model",

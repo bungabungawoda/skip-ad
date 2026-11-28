@@ -35,10 +35,9 @@ export default defineBackground(() => {
     return true;
   });
 
-  // Service Worker 每次启动都清一遍过期分析缓存：条目只在写入或同键读取时清，
-  // 长期不启用扩展时单靠这两条路径清不干净，storage 会一直涨到配额上限。
-  // 失败只记日志：清理失败不影响本次启动，下次启动会再试。
-  void base.cache.trimExpired().catch((error: unknown) => {
+  // Service Worker 每次启动都按大小上限清一遍分析缓存：旧格式或上次写入
+  // 中断留下的超限条目不会一直占用 storage。失败只记日志，下次启动会再试。
+  void base.cache.trim().catch((error: unknown) => {
     logWarn("过期分析缓存清理失败", errorText(error));
   });
 

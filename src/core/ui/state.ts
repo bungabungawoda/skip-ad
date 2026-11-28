@@ -125,7 +125,7 @@ export interface UiState {
   /** 本轮分析被用户取消；Popup 要给「重新分析」入口。 */
   cancelled: boolean;
   phase: UiPhase;
-  /** 本次分析的缓存键；非空表示结果已进 5 分钟缓存。 */
+  /** 本次分析的缓存键；非空表示结果已进本地长期缓存。 */
   cacheKey: string | null;
   /** 当前视频的站点内标识；仅展示用途。 */
   videoId: string | null;

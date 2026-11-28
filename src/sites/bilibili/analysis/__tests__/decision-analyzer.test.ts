@@ -17,7 +17,7 @@ function makeDecisionDeps(overrides: Partial<DecisionAnalyzeDeps> = {}): Decisio
   return {
     client: overrides.client ?? makeClient(),
     decision: overrides.decision ?? fakeDecisionModel([[90, 120]]),
-    cache: overrides.cache ?? createStorageCache(createMemoryStorageArea(), () => 1_000),
+    cache: overrides.cache ?? createStorageCache(createMemoryStorageArea()),
     policy: DEFAULT_POLICY,
     promptVersion: "d2",
     model: "gemini-decision-1",
@@ -82,7 +82,21 @@ describe("决策模型分析器", () => {
     const deps = makeDecisionDeps({ client });
     const first = await analyzeVideoWithDecision({ bvid: "BV1test", page: 1 }, deps);
     const second = await analyzeVideoWithDecision({ bvid: "BV1test", page: 1 }, deps);
-    expect(second).toEqual(first);
+    expect(second).toMatchObject({
+      videoKey: first.videoKey,
+      video: first.video,
+      mode: first.mode,
+      durationSec: first.durationSec
+    });
+    expect(second.segments).toHaveLength(first.segments.length);
+    expect(second.segments[0]).toMatchObject({
+      start: first.segments[0]?.start,
+      end: first.segments[0]?.end,
+      kind: first.segments[0]?.kind,
+      confidence: first.segments[0]?.confidence,
+      evidence: [],
+      reason: ""
+    });
     expect(client.getPlayer).toHaveBeenCalledTimes(1);
   });
 
@@ -119,7 +133,7 @@ describe("决策模型分析器", () => {
         return decision.decide(request);
       }
     };
-    const cache = createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = createStorageCache(createMemoryStorageArea());
     const result = await analyzeVideoWithDecision(
       { bvid: "BV1test", page: 1 },
       makeDecisionDeps({ decision: flaky, cache })
@@ -138,7 +152,7 @@ describe("仅弹幕缓存的复用口径", () => {
       chapters: []
     }));
     const client1 = makeClient({ getPlayer: emptyBody, getSubtitle: vi.fn(async () => []) });
-    const cache = createStorageCache(createMemoryStorageArea(), () => 1_000);
+    const cache = createStorageCache(createMemoryStorageArea());
     const first = await analyzeVideoWithDecision(
       { bvid: "BV1test", page: 1 },
       makeDecisionDeps({ client: client1, cache })
@@ -154,7 +168,22 @@ describe("仅弹幕缓存的复用口径", () => {
       { bvid: "BV1test", page: 1 },
       makeDecisionDeps({ client: client2, decision, cache })
     );
-    expect(second).toEqual(first);
+    expect(second).toMatchObject({
+      videoKey: first.videoKey,
+      video: first.video,
+      mode: first.mode,
+      durationSec: first.durationSec,
+      segments: first.segments.map((segment) => ({
+        start: segment.start,
+        end: segment.end,
+        kind: segment.kind,
+        confidence: segment.confidence,
+        evidence: [],
+        reason: "",
+        ...(segment.families ? { families: segment.families } : {}),
+        ...(segment.status ? { status: segment.status } : {})
+      }))
+    });
     expect(decideSpy).not.toHaveBeenCalled();
   });
 });

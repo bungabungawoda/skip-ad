@@ -298,7 +298,7 @@ describe("PopupBody 按状态选卡片", () => {
     expect(el.textContent).toContain("测试视频");
     expect(el.textContent).toContain("商单");
     expect(el.textContent).toContain("跳到结尾");
-    expect(el.textContent).toContain("已缓存 5 分钟");
+    expect(el.textContent).toContain("已缓存");
     expect(el.textContent).toContain("广告快进中");
   });
 

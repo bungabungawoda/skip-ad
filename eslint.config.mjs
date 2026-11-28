@@ -11,6 +11,7 @@ export default [
       "node_modules/**",
       "output/**",
       "coverage/**",
+      "eval/**",
       ".lark-remote-temp/**",
       ".metrics/**",
       ".screenshots/**",

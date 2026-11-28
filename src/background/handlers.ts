@@ -232,7 +232,7 @@ async function handleCache(
     case "cache.clear":
       return { ok: true, value: await cache.clear() };
     case "cache.trim":
-      return { ok: true, value: await cache.trimExpired() };
+      return { ok: true, value: await cache.trim() };
   }
 }
 

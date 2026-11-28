@@ -68,6 +68,7 @@ const zh = {
   "connection.cacheClearing": "正在清除缓存……",
   "connection.cacheCleared": "分析缓存已清除",
   "connection.cacheClearFailed": "清除缓存失败，请重试",
+  "connection.cacheHint": "缓存最多占用 2 MB；超过后自动删除最旧的记录。",
   "connection.note.modelsUnavailable": "读不到模型列表，用的是这家默认模型",
 
   "decision.title": "决策模型",
@@ -219,7 +220,7 @@ const zh = {
   "popup.status.segments": "{count} 个片段 · {mode}",
   "popup.status.progress": "已读完 {done} / {total} 段",
   "popup.status.untitled": "未取得视频标题",
-  "popup.status.cached": "已缓存 5 分钟",
+  "popup.status.cached": "已缓存",
   "popup.status.notCached": "尚未缓存",
   "popup.platformAd.label": "平台广告",
   "popup.platformAd.disabled": "已关闭",
@@ -429,6 +430,7 @@ const en: Record<MessageKey, string> = {
   "connection.cacheClearing": "Clearing cache…",
   "connection.cacheCleared": "Analysis cache cleared",
   "connection.cacheClearFailed": "Could not clear the cache. Try again.",
+  "connection.cacheHint": "The cache uses at most 2 MB. The oldest entries are removed automatically.",
   "connection.note.modelsUnavailable":
     "The model list could not be read. Using this provider's default model.",
 
@@ -596,7 +598,7 @@ const en: Record<MessageKey, string> = {
   "popup.status.segments": "{count} segments · {mode}",
   "popup.status.progress": "{done} / {total} segments read",
   "popup.status.untitled": "No video title",
-  "popup.status.cached": "Cached for 5 minutes",
+  "popup.status.cached": "Cached",
   "popup.status.notCached": "Not cached",
   "popup.platformAd.label": "Platform ads",
   "popup.platformAd.disabled": "Off",

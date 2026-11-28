@@ -28,7 +28,7 @@ function services(): AnalysisServices {
   return {
     llm: { complete: vi.fn() } as AnalysisServices["llm"],
     decision: fakeDecisionModel(ADS),
-    cache: createStorageCache(createMemoryStorageArea(), () => 1_000),
+    cache: createStorageCache(createMemoryStorageArea()),
     readSettings: async () => ({
       policy: DEFAULT_POLICY,
       llmConfigured: true,

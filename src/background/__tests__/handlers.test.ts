@@ -12,7 +12,7 @@ function context(overrides: Partial<HandlerContext> = {}): HandlerContext {
   const area = createMemoryStorageArea();
   return {
     area,
-    cache: createStorageCache(area, () => 1_000),
+    cache: createStorageCache(area),
     aborts: createLlmAbortRegistry(),
     metrics: createMetricsStore(area),
     senderTabId: undefined,

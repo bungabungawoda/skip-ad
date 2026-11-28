@@ -35,7 +35,7 @@ function makeLlm(responses: string | string[] | ((call: number) => string)): Llm
 
 function makeCache(): CacheStore & { entries: Map<string, unknown> } {
   const area = createMemoryStorageArea();
-  const store = createStorageCache(area, () => 1_000) as CacheStore & { entries: Map<string, unknown> };
+  const store = createStorageCache(area) as CacheStore & { entries: Map<string, unknown> };
   store.entries = area.data;
   return store;
 }

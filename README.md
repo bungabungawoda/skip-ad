@@ -54,6 +54,16 @@ Release 里也附带 `skip-ad-chrome.crx`，但它是自己签名的，没有 Ch
 
 色块只是标记，不影响拖动进度条。想看这段广告，照常拖进去就行。
 
+弹窗里能看到这次找到的片段，点「跳到结尾」可以立即跳过去；点「不是广告」会记住这一段，之后不再提示。
+
+<img src="images/popup-segments.png" alt="弹窗里的广告片段列表" width="360">
+
+播放器进度条上的色块标出广告段；鼠标移上去会出现跳转按钮，也可以直接点它跳过：
+
+<img src="images/player-progress-ad.png" alt="播放器进度条上的广告色块和跳转按钮">
+
+分析结果会保存在本机，同一条视频再次打开时直接复用，不需要重新请求模型。缓存最多占用 2 MB，超过后自动删掉最旧的记录；只保存视频标识、广告时间段和判定所需的信息，不保存字幕、弹幕或标题。想立即清空，到设置页「模型连接」底部点「清除分析缓存」。
+
 下面这段演示展示了自动跳过和撤销的过程：
 
 https://github.com/user-attachments/assets/38183045-32ac-4d5e-b70f-58623ebd14e2
@@ -115,12 +125,14 @@ npm run build
 
 构建结果在 `output/chrome-mv3`，在 `chrome://extensions` 里加载这个文件夹。第一次安装会自动打开设置页。
 
+`npm run build` 会先跑代码检查和类型检查，任何一项不通过就停止打包。只想单独检查、不打包时用 `npm run check`。
+
 常用命令：
 
 ```bash
 npm test
 npm run lint
-npm run typecheck
+npm run check
 npm run build
 ```
 
