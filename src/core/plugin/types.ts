@@ -131,6 +131,8 @@ export interface SegmentAnalyzerRun {
   video: VideoKey;
   /** 发起分析时的播放位置。连续对话必须从头读，这个值目前只透传，不参与分块顺序。 */
   currentTime: number;
+  /** true 时跳过缓存读取，重新请求模型并覆盖缓存；用于用户主动「重新分析」。 */
+  force?: boolean;
   signal: AbortSignal;
   /** 证据包与后续请求共用同一个取消信号；独立传它是为了兼容站点的分包取证据。 */
   evidenceSignal?: AbortSignal;

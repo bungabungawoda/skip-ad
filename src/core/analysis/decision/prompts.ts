@@ -10,6 +10,7 @@
 
 import { formatClock } from "../../lib/time";
 import type { SegmentKind } from "../../plugin/types";
+import { buildTypeOverrideSection } from "../type-overrides";
 import type { TimeRange } from "./windows";
 import type { TimelineLine } from "./types";
 
@@ -71,3 +72,27 @@ export const KIND_CRITERIA: Record<SegmentKind, string> = {
   topic: "正常内容，讲产品但属于评测、科普或剧情。",
   unknown: "以上都不像。"
 };
+
+const TYPE_OVERRIDE_HEADING = "用户对类型的定义（与上面规则冲突时，以下面的定义为准）：";
+const formatOverrideLine = (label: string, kind: SegmentKind, text: string): string =>
+  `- ${label}（${kind}）：${text}`;
+
+/** 把用户改写的类型定义接在判定标准后面，让决策模型和连续对话看到同一套定义。 */
+export function buildDecisionRubric(
+  base: string,
+  overrides?: Partial<Record<SegmentKind, string>>
+): string {
+  return `${base}${buildTypeOverrideSection(overrides, TYPE_OVERRIDE_HEADING, formatOverrideLine)}`;
+}
+
+/** 类型选择题的选项描述：用户改写过的类型用新定义，其余保持默认。 */
+export function buildKindCriteria(
+  overrides?: Partial<Record<SegmentKind, string>>
+): Record<SegmentKind, string> {
+  const criteria = { ...KIND_CRITERIA };
+  for (const kind of Object.keys(KIND_CRITERIA) as SegmentKind[]) {
+    const text = (overrides?.[kind] ?? "").trim();
+    if (text) criteria[kind] = text;
+  }
+  return criteria;
+}

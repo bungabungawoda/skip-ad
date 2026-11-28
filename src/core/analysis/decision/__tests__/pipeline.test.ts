@@ -82,6 +82,30 @@ describe("决策流程", () => {
     expect(result.segments[0]?.confidence).toBeGreaterThan(0.5);
   });
 
+  it("广告不在视频开头时，不把起点强制拉到 0", async () => {
+    const client = fakeDecisionModel([[20, 60]]);
+    const result = await analyzeWithDecisions(input(300), { client });
+    expect(result.segments[0]).toMatchObject({ start: 20, end: 60 });
+  });
+
+  it("广告不在视频结尾时，不把终点强制拉到视频时长", async () => {
+    const client = fakeDecisionModel([[240, 280]]);
+    const result = await analyzeWithDecisions(input(300), { client });
+    expect(result.segments[0]).toMatchObject({ start: 240, end: 280 });
+  });
+
+  it("广告贴到视频首尾时，边界仍然吸附到 0 和视频时长", async () => {
+    const atStart = await analyzeWithDecisions(input(300), {
+      client: fakeDecisionModel([[0, 40]])
+    });
+    expect(atStart.segments[0]).toMatchObject({ start: 0, end: 40 });
+
+    const atEnd = await analyzeWithDecisions(input(300), {
+      client: fakeDecisionModel([[260, 300]])
+    });
+    expect(atEnd.segments[0]).toMatchObject({ start: 260, end: 300 });
+  });
+
   it("长广告逐句定位覆盖整段，不被中心截断", async () => {
     const client = fakeDecisionModel([[100, 220]]);
     const result = await analyzeWithDecisions(input(300), { client });
@@ -142,10 +166,69 @@ describe("决策流程", () => {
     ]);
   });
 
+  it("类型改写同时进入判定标准和类型选项", async () => {
+    const base = fakeDecisionModel([[100, 150]]);
+    const inputs: string[] = [];
+    const kindQuestions: DecisionQuestion[] = [];
+    const client: DecisionClient = {
+      async decide(request) {
+        inputs.push(request.input.map((block) => block.text).join("\n"));
+        const kind = request.questions.kind;
+        if (kind) kindQuestions.push(kind);
+        return base.decide(request);
+      }
+    };
+    const result = await analyzeWithDecisions(
+      { ...input(300), kindCriteria: { sponsor: "自定义商单定义" } },
+      { client }
+    );
+    expect(result.segments).toHaveLength(1);
+    expect(inputs.some((text) => text.includes("自定义商单定义"))).toBe(true);
+    expect(kindQuestions.length).toBeGreaterThan(0);
+    const first = kindQuestions[0];
+    expect(first?.type).toBe("choice");
+    if (first?.type === "choice") {
+      expect(first.criteria.sponsor).toBe("自定义商单定义");
+    }
+  });
+
   it("整段复核不通过时丢弃这段", async () => {
     const client = fakeDecisionModel([[100, 150]], { whole: 0.3 });
     const result = await analyzeWithDecisions(input(300), { client });
     expect(result.segments).toEqual([]);
+  });
+
+  it("整段复核始终不通过时，邻居高分也不能把平移后的范围当成结果", async () => {
+    const base = fakeDecisionModel([[100, 150]], { whole: 0.95, neighbors: 0.9 });
+    const client: DecisionClient = {
+      async decide(request) {
+        const result = await base.decide(request);
+        if (request.questions.whole) {
+          result.answers.whole = { type: "noul", noul: 0.3, confidence: 0.3 };
+        }
+        return result;
+      }
+    };
+    const result = await analyzeWithDecisions(input(300), { client });
+    expect(result.segments).toEqual([]);
+  });
+
+  it("首轮整段低分、平移后复核通过时，仍返回复核过的范围", async () => {
+    let verifyRounds = 0;
+    const base = fakeDecisionModel([[100, 150]], { whole: 0.95, neighbors: 0.9 });
+    const client: DecisionClient = {
+      async decide(request) {
+        const result = await base.decide(request);
+        if (request.questions.whole) {
+          const whole = verifyRounds++ === 0 ? 0.3 : 0.95;
+          result.answers.whole = { type: "noul", noul: whole, confidence: whole };
+        }
+        return result;
+      }
+    };
+    const result = await analyzeWithDecisions(input(300), { client });
+    expect(result.segments).toHaveLength(1);
+    expect(result.segments[0]?.confidence).toBeGreaterThanOrEqual(0.8);
   });
 
   it("最后一轮扩句后没有剩余轮次时，不返回未复核的新范围", async () => {
@@ -155,6 +238,24 @@ describe("决策流程", () => {
     expect(result.segments[0]).toMatchObject({ start: 85, end: 155 });
     expect(result.segments[0]?.reason).toBeTruthy();
     expect(result.segments[0]?.reason).not.toMatch(/逐秒|四选一|整段复核|0\.\d+/);
+  });
+
+  it("后续复核更可信时，置信度按定位阶段的原始值重算", async () => {
+    let verifyRounds = 0;
+    const base = fakeDecisionModel([[100, 150]], { whole: 0.95, neighbors: 0.9 });
+    const client: DecisionClient = {
+      async decide(request) {
+        const result = await base.decide(request);
+        if (request.questions.whole) {
+          const whole = verifyRounds++ === 0 ? 0.67 : 0.95;
+          result.answers.whole = { type: "noul", noul: whole, confidence: whole };
+        }
+        return result;
+      }
+    };
+    const result = await analyzeWithDecisions(input(300), { client });
+    expect(result.segments).toHaveLength(1);
+    expect(result.segments[0]?.confidence).toBeGreaterThanOrEqual(0.8);
   });
 
   it("长视频按块发粗扫，每块一次请求", async () => {

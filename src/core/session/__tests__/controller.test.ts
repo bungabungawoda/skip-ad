@@ -354,6 +354,8 @@ describe("重新分析", () => {
     await controller.handleCommand({ type: "ui.command", command: "reanalyze" });
     await flushMicrotasks();
     expect(harness.calls).toHaveLength(2);
+    expect(harness.calls[0]?.run.force).not.toBe(true);
+    expect(harness.calls[1]?.run.force).toBe(true);
 
     harness.calls[0]?.deferred.resolve(analysisResult([segment(100, 120)]));
     await flushMicrotasks();

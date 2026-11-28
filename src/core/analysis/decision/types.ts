@@ -5,7 +5,7 @@
  * 所以输入是「一条时间轴 + 一份判定标准」，输出是本地算出来的片段。
  */
 
-import type { Segment } from "../../plugin/types";
+import type { Segment, SegmentKind } from "../../plugin/types";
 import type { AnalysisWarning } from "../types";
 
 /**
@@ -31,6 +31,8 @@ export interface DecisionAnalysisInput {
   lines: TimelineLine[];
   /** 站点提供的判定标准，放在共享输入的第一节，每个问题不再重复。 */
   rubric: string;
+  /** 用户改写的类型定义；影响判定标准和类型选项的说明。 */
+  kindCriteria?: Partial<Record<SegmentKind, string>>;
   /** 额外的读法说明，例如「弹幕是裁剪后的样本」。 */
   notes?: string[];
 }

@@ -80,6 +80,17 @@ describe("cache store", () => {
     expect(await cache.get("k")).toMatchObject({ createdAt: 0 });
   });
 
+  it("扩展重载后新建缓存实例仍能读到同一份 storage 里的结果", async () => {
+    const area = createMemoryStorageArea();
+    const beforeReload = createStorageCache(area);
+    await beforeReload.set("k", entry(1));
+
+    // 重载会重建 Service Worker 和缓存实例，并执行一次启动清理。
+    const afterReload = createStorageCache(area);
+    await afterReload.trim();
+    expect(await afterReload.get("k")).toMatchObject({ createdAt: 1 });
+  });
+
   it("只保存视频标识与广告区间所需字段，不落盘证据和理由", async () => {
     const area = createMemoryStorageArea();
     const cache = createStorageCache(area);

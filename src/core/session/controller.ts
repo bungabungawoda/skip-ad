@@ -446,7 +446,8 @@ export class SessionController {
   private async callAnalyzer(
     session: Session,
     video: HTMLVideoElement,
-    run: RunHandle
+    run: RunHandle,
+    force = false
   ): Promise<AnalysisResult> {
     const analyzer = this.analyzer;
     const videoKey = session.videoKey;
@@ -454,6 +455,7 @@ export class SessionController {
     return analyzer.analyze({
       video: videoKey,
       currentTime: video.currentTime,
+      ...(force ? { force: true } : {}),
       signal: run.controller.signal,
       evidenceSignal: run.controller.signal,
       isCancelled: () => this.session !== session || session.runToken !== run.token,
@@ -499,10 +501,11 @@ export class SessionController {
   private async performRun(
     session: Session,
     video: HTMLVideoElement,
-    run: RunHandle
+    run: RunHandle,
+    force = false
   ): Promise<void> {
     if (!(await this.prepareRun(session, video, run.token))) return;
-    const result = await this.callAnalyzer(session, video, run);
+    const result = await this.callAnalyzer(session, video, run, force);
     session.mainElapsedMs = Date.now() - run.startedAt;
     if (!canApplyResult(this.runSnapshot(), run.token, video)) {
       return;
@@ -510,12 +513,12 @@ export class SessionController {
     this.applyResult(result, run.startedAt);
   }
 
-  private async runAnalysis(video: HTMLVideoElement): Promise<void> {
+  private async runAnalysis(video: HTMLVideoElement, force = false): Promise<void> {
     const run = this.beginRun(video);
     if (!run) return;
     try {
       // 没配置 Key、站点开关关闭时不算一次分析。
-      await this.performRun(this.session, video, run);
+      await this.performRun(this.session, video, run, force);
     } catch (error) {
       this.handleRunFailure(error, run, video);
     } finally {
@@ -575,7 +578,7 @@ export class SessionController {
     clearAnalysis(session);
     this.skip.setAuto([]);
     session.analyzing = false;
-    void this.runAnalysis(video);
+    void this.runAnalysis(video, true);
   }
 
   private listenForUiMessages(): void {

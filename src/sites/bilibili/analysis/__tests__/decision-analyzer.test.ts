@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createStorageCache } from "../../../../core/ports/cache/store";
-import { DEFAULT_POLICY } from "../../../../core/policy/policy";
+import { DEFAULT_POLICY, evaluateSegments } from "../../../../core/policy/policy";
 import type { BiliClient } from "../../api/client";
 import type { PlayerInfo } from "../../types";
 import { createMemoryStorageArea } from "../../../../../tests/helpers/memory-storage";
@@ -18,11 +18,12 @@ function makeDecisionDeps(overrides: Partial<DecisionAnalyzeDeps> = {}): Decisio
     client: overrides.client ?? makeClient(),
     decision: overrides.decision ?? fakeDecisionModel([[90, 120]]),
     cache: overrides.cache ?? createStorageCache(createMemoryStorageArea()),
-    policy: DEFAULT_POLICY,
+    policy: overrides.policy ?? DEFAULT_POLICY,
     promptVersion: "d2",
     model: "gemini-decision-1",
     now: () => 1_000,
-    sleep: async () => undefined
+    sleep: async () => undefined,
+    ...(overrides.force !== undefined ? { force: overrides.force } : {})
   };
 }
 
@@ -100,6 +101,65 @@ describe("决策模型分析器", () => {
     expect(client.getPlayer).toHaveBeenCalledTimes(1);
   });
 
+  it("强制重新分析跳过旧缓存，并把新结果写回缓存", async () => {
+    const cache = createStorageCache(createMemoryStorageArea());
+    const first = await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps({ cache, decision: fakeDecisionModel([[90, 120]]) })
+    );
+    expect(first.segments[0]).toMatchObject({ start: 90, end: 120 });
+
+    const refreshed = await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps({
+        cache,
+        decision: fakeDecisionModel([[200, 230]]),
+        force: true
+      })
+    );
+    expect(refreshed.segments[0]).toMatchObject({ start: 200, end: 230 });
+
+    const cached = await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps({ cache, decision: fakeDecisionModel([]) })
+    );
+    expect(cached.segments[0]).toMatchObject({ start: 200, end: 230 });
+  });
+
+  it("类型改写进入判定标准、类型选项和缓存键", async () => {
+    const decision = fakeDecisionModel([[90, 120]]);
+    const inputs: string[] = [];
+    const recording = {
+      ...decision,
+      async decide(request: Parameters<typeof decision.decide>[0]) {
+        inputs.push(request.input.map((block) => block.text).join("\n"));
+        return decision.decide(request);
+      }
+    };
+    const policy = {
+      ...DEFAULT_POLICY,
+      kindPromptOverrides: { sponsor: "自定义商单定义" }
+    };
+    const result = await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps({ decision: recording, policy })
+    );
+    const baseline = await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps()
+    );
+
+    expect(result.videoKey).not.toBe(baseline.videoKey);
+    expect(inputs.some((text) => text.includes("自定义商单定义"))).toBe(true);
+    const kindQuestion = decision.calls
+      .flatMap((call) => Object.values(call))
+      .find((question) => question.type === "choice" && "sponsor" in question.criteria);
+    expect(kindQuestion?.type).toBe("choice");
+    if (kindQuestion?.type === "choice") {
+      expect(kindQuestion.criteria.sponsor).toBe("自定义商单定义");
+    }
+  });
+
   it("没有字幕轨时退到仅弹幕模式，仍然能判出片段", async () => {
     const client: BiliClient = makeClient({
       getPlayer: vi.fn(async (): Promise<PlayerInfo> => ({
@@ -120,6 +180,33 @@ describe("决策模型分析器", () => {
     expect(segment?.start).toBeLessThanOrEqual(95);
     expect(segment?.end).toBeGreaterThanOrEqual(115);
     expect(segment?.end).toBeLessThanOrEqual(125);
+  });
+
+  it("仅弹幕模式的片段带证据族，能过自动跳门槛", async () => {
+    const client: BiliClient = makeClient({
+      getPlayer: vi.fn(async (): Promise<PlayerInfo> => ({
+        isLogin: true,
+        subtitles: [],
+        chapters: []
+      }))
+    });
+    const result = await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps({ client })
+    );
+    expect(result.mode).toBe("danmaku");
+    const segment = result.segments[0];
+    expect(segment?.families).toEqual(
+      expect.arrayContaining(["ad_word", "jump_coordinate"])
+    );
+    expect(segment?.families?.length).toBeGreaterThanOrEqual(3);
+    const policyResult = evaluateSegments(
+      result.segments,
+      result.durationSec,
+      DEFAULT_POLICY,
+      result.mode
+    );
+    expect(policyResult.auto.map((item) => item.start)).toContain(segment?.start);
   });
 
   it("定位失败时留下 llm_failed 警告，不写缓存", async () => {

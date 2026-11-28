@@ -56,6 +56,8 @@ export interface AnalyzeDeps {
   isCancelled?: () => boolean;
   /** 取消信号：直接中断在途的 LLM 请求，而不只是等它跑完再丢弃结果。 */
   signal?: AbortSignal;
+  /** true 时跳过缓存读取，重新请求模型并覆盖缓存。 */
+  force?: boolean;
   /** 与主分析共用证据包时，按发起轮次归属；没有则退回本链自己的信号。 */
   evidenceSignal?: AbortSignal;
 }
@@ -93,7 +95,8 @@ function familyFor(segment: Segment, signals: SignalSet): EvidenceFamily[] {
   );
 }
 
-function attachFamilies(segments: Segment[], signals: SignalSet): Segment[] {
+/** 给片段补证据族：连续对话和决策模型共用同一套信号口径。 */
+export function attachFamilies(segments: Segment[], signals: SignalSet): Segment[] {
   return segments.map((segment) => ({
     ...segment,
     families: familyFor(segment, signals)
@@ -134,7 +137,7 @@ export async function analyzeVideo(
     model: deps.model,
     promptVersion
   });
-  const cached = await deps.cache.get(cacheKey);
+  const cached = deps.force ? null : await deps.cache.get(cacheKey);
   // 全量结果不受登录态影响，命中即可返回，不必为了确认字幕再打一次播放器接口。
   if (cached && cached.result.mode === "full") return cached.result;
 
@@ -297,6 +300,7 @@ export function createBilibiliSegmentAnalyzer(services: AnalysisServices): Segme
           onProgress: run.onProgress,
           onPartial: run.onPartial,
           isCancelled: run.isCancelled,
+          ...(run.force ? { force: true } : {}),
           signal: run.signal,
           ...(run.evidenceSignal ? { evidenceSignal: run.evidenceSignal } : {})
         }

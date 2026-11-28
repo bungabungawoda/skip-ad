@@ -44,7 +44,7 @@ export function createYouTubeSegmentAnalyzer(services: AnalysisServices): Segmen
       });
       // 同一条视频的缓存长期有效；缓存命中时连字幕都不再读取。
       // CacheStore 的契约是不抛错（runtime-client 已兜底降级），直接信任。
-      const cached = await services.cache.get(cacheKey);
+      const cached = run.force ? null : await services.cache.get(cacheKey);
       if (cached) return cached.result;
 
       const transcript = await loadTranscript(run.video.videoId, run.signal);

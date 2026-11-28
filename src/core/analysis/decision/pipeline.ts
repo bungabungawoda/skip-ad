@@ -22,9 +22,10 @@ import {
 } from "./windows";
 import {
   BOUNDARY_CRITERIA,
-  KIND_CRITERIA,
   KIND_QUESTION,
   boundaryQuestion,
+  buildDecisionRubric,
+  buildKindCriteria,
   buildInputPreamble,
   cueIsAdQuestion,
   fineQuestion,
@@ -93,7 +94,9 @@ const DECISION = {
   /** 边界四选一时，问题窗口外再带多少秒上下文，帮助模型分清起始、中间与结束。 */
   boundaryContextSeconds: 60,
   /** 一次边界请求最多问多少秒；超过时把窗口裁到中心附近。 */
-  boundaryMaxSeconds: 45
+  boundaryMaxSeconds: 45,
+  /** 片段边界离视频首尾多近时吸附到首尾；更远说明广告没有贴边，保留模型边界。 */
+  videoEdgeSnapSeconds: 5
 } as const;
 
 const WINDOW_KEY_PREFIX = "w";
@@ -116,6 +119,14 @@ function textInput(text: string) {
   return [{ type: "text" as const, text }];
 }
 
+/** 共享输入：基础判定标准 + 用户改写的类型定义 + 读法说明。 */
+function preamble(input: DecisionAnalysisInput): string {
+  return buildInputPreamble(
+    buildDecisionRubric(input.rubric, input.kindCriteria),
+    input.notes ?? []
+  );
+}
+
 function requireAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new Error("分析已取消");
 }
@@ -128,7 +139,7 @@ async function scanBlock(
   signal: AbortSignal | undefined
 ): Promise<Map<number, number>> {
   const lines = linesInRange(input.lines, block.range);
-  const text = `${buildInputPreamble(input.rubric, input.notes ?? [])}\n\n${formatTimeline(lines)}`;
+  const text = `${preamble(input)}\n\n${formatTimeline(lines)}`;
   const questions: Record<string, DecisionQuestion> = {};
   for (const window of block.windows) {
     questions[windowKey(window.index)] = {
@@ -167,7 +178,7 @@ async function fineScan(
     strideSeconds: DECISION.fineStrideSeconds
   });
   const lines = linesInRange(input.lines, range);
-  const text = `${buildInputPreamble(input.rubric, input.notes ?? [])}\n\n${formatTimeline(lines)}`;
+  const text = `${preamble(input)}\n\n${formatTimeline(lines)}`;
   const questions: Record<string, DecisionQuestion> = {};
   for (const window of windows) {
     questions[windowKey(window.index)] = { type: "noul", instructions: fineQuestion(window) };
@@ -246,7 +257,7 @@ async function askBoundaryChoices(
     };
   });
   const context = expandRange(bounded, DECISION.boundaryContextSeconds, input.duration);
-  const text = `${buildInputPreamble(input.rubric, input.notes ?? [])}\n\n${formatTimeline(
+  const text = `${preamble(input)}\n\n${formatTimeline(
     linesInRange(input.lines, context)
   )}`;
   const result = await client.decide({
@@ -350,10 +361,14 @@ async function locate(
   // 先用逐秒四选一定边界；找不到 start/end 时退回逐句定位。
   const boundary = await locateBySeconds(client, startBracket, endBracket, input, signal);
   if (boundary) {
+    const snapStart =
+      atVideoStart && boundary.range.start <= DECISION.videoEdgeSnapSeconds;
+    const snapEnd =
+      atVideoEnd && boundary.range.end >= duration - DECISION.videoEdgeSnapSeconds;
     return {
       range: {
-        start: atVideoStart ? 0 : boundary.range.start,
-        end: atVideoEnd ? duration : boundary.range.end
+        start: snapStart ? 0 : boundary.range.start,
+        end: snapEnd ? duration : boundary.range.end
       },
       confidence: boundary.confidence
     };
@@ -382,10 +397,12 @@ async function locate(
   if (!located) {
     return { range: { start: run.start, end: run.end }, confidence: 0 };
   }
+  const snapStart = atVideoStart && located.range.start <= DECISION.videoEdgeSnapSeconds;
+  const snapEnd = atVideoEnd && located.range.end >= duration - DECISION.videoEdgeSnapSeconds;
   return {
     range: {
-      start: atVideoStart ? 0 : located.range.start,
-      end: atVideoEnd ? duration : located.range.end
+      start: snapStart ? 0 : located.range.start,
+      end: snapEnd ? duration : located.range.end
     },
     confidence: located.confidence
   };
@@ -449,7 +466,7 @@ async function locateByUnits(
   const center = (run.start + run.end) / 2;
   const selected = pickUnitsAroundCenter(units, center);
   const questions = buildUnitQuestions(selected, isCue);
-  const text = `${buildInputPreamble(input.rubric, input.notes ?? [])}\n\n${formatTimeline(
+  const text = `${preamble(input)}\n\n${formatTimeline(
     linesInRange(input.lines, { start: selected[0]?.start ?? run.start, end: selected[selected.length - 1]?.end ?? run.end })
   )}`;
   const result = await client.decide({
@@ -500,16 +517,21 @@ async function verifyOnce(
   signal: AbortSignal | undefined
 ): Promise<VerifyAnswers> {
   const neighbors = findNeighbors(input.lines, range);
+  const kindCriteria = buildKindCriteria(input.kindCriteria);
   const window: TimeRange = {
     start: Math.max(0, range.start - 60),
     end: Math.min(input.duration, range.end + 60)
   };
-  const text = `${buildInputPreamble(input.rubric, input.notes ?? [])}\n\n${formatTimeline(
+  const text = `${preamble(input)}\n\n${formatTimeline(
     linesInRange(input.lines, window)
   )}`;
   const questions: Record<string, DecisionQuestion> = {
     whole: { type: "noul", instructions: verifyWholeQuestion(range) },
-    kind: { type: "choice", instructions: KIND_QUESTION, criteria: KIND_CRITERIA }
+    kind: {
+      type: "choice",
+      instructions: KIND_QUESTION,
+      criteria: kindCriteria
+    }
   };
   if (neighbors.prev) {
     questions.prev = {
@@ -537,7 +559,7 @@ async function verifyOnce(
     whole: whole?.type === "noul" ? whole.noul : 0,
     ...(prev?.type === "noul" ? { prev: prev.noul } : {}),
     ...(next?.type === "noul" ? { next: next.noul } : {}),
-    ...(kind?.type === "choice" && kind.choice in KIND_CRITERIA
+    ...(kind?.type === "choice" && kind.choice in kindCriteria
       ? { kind: kind.choice as SegmentKind }
       : {})
   };
@@ -551,21 +573,20 @@ async function verifySegment(
   signal: AbortSignal | undefined
 ): Promise<VerifiedSegment | undefined> {
   let range = located.range;
-  let confidence = located.confidence;
   let kind: SegmentKind = "unknown";
-  let whole = 0;
-  let rounds = 0;
   /** 最近一轮整段复核实际覆盖且通过的范围：扩句后的复核失败就回退到这里。 */
   let trusted: VerifiedSegment | undefined;
   for (let round = 0; round < DECISION.maxVerifyRounds; round += 1) {
     const answers = await verifyOnce(client, range, input, signal);
-    whole = answers.whole;
+    const whole = answers.whole;
     kind = answers.kind ?? kind;
     const outcome = applyVerify({
       segment: range,
       neighbors: findNeighbors(input.lines, range),
       answers,
-      baseConfidence: confidence,
+      // 置信度始终以定位阶段的原始值为基准。扩句后的下一轮复核如果更可信，
+      // 不能被上一轮较低的概率永久压住；否则模型改口也抬不回自动跳门槛。
+      baseConfidence: located.confidence,
       wholeThreshold: DECISION.verifyWholeThreshold,
       neighborThreshold: DECISION.verifyNeighborThreshold
     });
@@ -586,12 +607,12 @@ async function verifySegment(
       };
     }
     range = outcome.range;
-    confidence = outcome.confidence;
-    rounds = round + 1;
     if (!outcome.extended) return trusted;
   }
-  // 最后一轮又扩了一句但没有剩余轮次复核：返回上一轮已经整段验证过的范围。
-  return trusted ?? { range, confidence, kind, whole, rounds };
+  // 最后一轮又扩了一句但没有剩余轮次复核：只返回上一轮已经整段验证过的范围。
+  // 如果所有轮次都没有通过整段复核，说明平移后的范围从未被确认，必须丢弃，
+  // 不能让邻句高分带着一个低整段概率的结果进入自动跳。
+  return trusted;
 }
 
 function buildSegment(
