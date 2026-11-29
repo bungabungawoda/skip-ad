@@ -13,6 +13,8 @@ export default function App(): JSX.Element {
     usePopupState();
   const [showList, setShowList] = useState(false);
   const phase = resolvePhase(ui, settings, siteAuthorized, endpointAuthorized);
+  const canReview =
+    settings?.llmConfigured === true && settings.decisionConfigured === true;
   const openSettings = (): void => {
     void chrome.runtime.openOptionsPage();
   };
@@ -48,6 +50,7 @@ export default function App(): JSX.Element {
           ui={ui}
           issue={issue}
           showList={showList}
+          canReview={canReview}
           onShowList={() => setShowList(true)}
           onCommand={runCommand}
           onOpenSettings={openSettings}

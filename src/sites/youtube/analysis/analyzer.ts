@@ -57,6 +57,7 @@ export function createYouTubeSegmentAnalyzer(services: AnalysisServices): Segmen
           return {
             videoKey: "",
             video: run.video,
+            source: "llm",
             mode: "full",
             segments: [],
             warnings: [
@@ -73,6 +74,7 @@ export function createYouTubeSegmentAnalyzer(services: AnalysisServices): Segmen
           return {
             videoKey: "",
             video: run.video,
+            source: "llm",
             mode: "full",
             segments: [],
             warnings: [
@@ -89,6 +91,7 @@ export function createYouTubeSegmentAnalyzer(services: AnalysisServices): Segmen
         return {
           videoKey: "",
           video: run.video,
+          source: "llm",
           mode: "full",
           segments: [],
           warnings: [
@@ -133,7 +136,7 @@ export function createYouTubeSegmentAnalyzer(services: AnalysisServices): Segmen
           onPartial: run.onPartial
         }
       );
-      return result;
+      return { ...result, source: "llm" };
     }
   };
 }

@@ -23,6 +23,7 @@ export type UiCommandName =
   | "skipToEnd"
   | "markNotAd"
   | "reanalyze"
+  | "review"
   | "undoSkip"
   | "cancelAnalysis";
 

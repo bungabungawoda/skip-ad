@@ -146,6 +146,14 @@ export interface SegmentAnalyzerRun {
 /** 站点自己的片段分析器：证据装配、提示词与缓存键都留在站点目录。 */
 export interface SegmentAnalyzer {
   analyze(run: SegmentAnalyzerRun): Promise<import("../analysis/types").AnalysisResult>;
+  /**
+   * 用另一个已配置的模型复核主结果。只有同时配置 LLM 与决策模型时才有意义；
+   * 不实现时界面不展示复核入口。
+   */
+  review?(
+    run: SegmentAnalyzerRun,
+    primary: import("../analysis/types").AnalysisResult
+  ): Promise<import("../analysis/types").AnalysisResult>;
 }
 
 /** 站点声明的能力，供 Options 与权限检查按站渲染。 */

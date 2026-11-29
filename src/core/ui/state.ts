@@ -142,6 +142,8 @@ export interface UiState {
   error: UiErrorInfo | null;
   /** 结果里有分块失败或被校验丢弃：界面要标「不完整」，不能当成「无广告」。 */
   incomplete: boolean;
+  /** 当前结果是否已经用另一个模型复核过。 */
+  reviewed: boolean;
   stats: SkipStats;
 }
 
@@ -167,6 +169,7 @@ export function emptyUiState(href: string): UiState {
     warnings: [],
     error: null,
     incomplete: false,
+    reviewed: false,
     stats: { ...EMPTY_SKIP_STATS }
   };
 }

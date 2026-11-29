@@ -79,6 +79,8 @@ interface PopupBodyProps {
   ui: UiState | null;
   issue: ContentScriptIssue;
   showList: boolean;
+  /** 两个模型都配置时，主结果下方显示复核入口。 */
+  canReview?: boolean;
   onShowList: () => void;
   onCommand: PopupCommand;
   onOpenSettings: () => void;
@@ -116,11 +118,25 @@ export function PopupBody(props: PopupBodyProps): JSX.Element {
     phase === "no_ads" ||
     (phase === "analyzing" && segmentCount > 0);
   if (phase === "danmaku_only" && showList) {
-    return <MainView ui={ui} showList={mainShowList} onCommand={props.onCommand} />;
+    return (
+      <MainView
+        ui={ui}
+        showList={mainShowList}
+        canReview={props.canReview === true}
+        onCommand={props.onCommand}
+      />
+    );
   }
   const phaseView = PHASE_VIEWS[phase];
   if (phaseView) return phaseView(props);
-  return <MainView ui={ui} showList={mainShowList} onCommand={props.onCommand} />;
+  return (
+    <MainView
+      ui={ui}
+      showList={mainShowList}
+      canReview={props.canReview === true}
+      onCommand={props.onCommand}
+    />
+  );
 }
 
 /** 每个相位对应一张卡片；MainView 是兜底，不在这张表里。 */
@@ -439,10 +455,39 @@ function SegmentList(props: { ui: UiState; onCommand: PopupCommand }): JSX.Eleme
   );
 }
 
-function BottomActions(props: { ui: UiState; onCommand: PopupCommand }): JSX.Element {
-  const { ui, onCommand } = props;
+function BottomActions(props: {
+  ui: UiState;
+  canReview: boolean;
+  onCommand: PopupCommand;
+}): JSX.Element {
+  const { ui, canReview, onCommand } = props;
   return (
     <footer className="flex flex-none flex-col gap-2 border-t border-border bg-surface px-4 py-3">
+      {ui.phase === "analyzing" && (
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={() => void onCommand("cancelAnalysis")}
+        >
+          {t("popup.analyzing.cancel")}
+        </Button>
+      )}
+      {canReview && (
+        <div className="flex flex-col gap-1">
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={ui.reviewed || ui.phase === "analyzing"}
+            onClick={() => void onCommand("review")}
+          >
+            <ShieldCheck aria-hidden />
+            {ui.reviewed ? t("popup.review.done") : t("popup.review.action")}
+          </Button>
+          <span className="text-center text-overline text-muted-foreground">
+            {t("popup.review.hint")}
+          </span>
+        </div>
+      )}
       <div className="flex gap-2">
         <Button variant="outline" className="grow" onClick={() => void onCommand("reanalyze")}>
           <RefreshCw aria-hidden />
@@ -467,9 +512,10 @@ function BottomActions(props: { ui: UiState; onCommand: PopupCommand }): JSX.Ele
 function MainView(props: {
   ui: UiState | null;
   showList: boolean;
+  canReview: boolean;
   onCommand: PopupCommand;
 }): JSX.Element {
-  const { ui, showList, onCommand } = props;
+  const { ui, showList, canReview, onCommand } = props;
   if (!ui) {
     return (
       <EmptyCard
@@ -482,7 +528,7 @@ function MainView(props: {
     <>
       <SessionStatus ui={ui} />
       {showList && <SegmentList ui={ui} onCommand={onCommand} />}
-      <BottomActions ui={ui} onCommand={onCommand} />
+      <BottomActions ui={ui} canReview={canReview} onCommand={onCommand} />
     </>
   );
 }

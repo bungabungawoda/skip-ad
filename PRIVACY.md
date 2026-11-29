@@ -1,6 +1,6 @@
 # Skip Ad Privacy Policy and Data Use
 
-Last updated: 2026-11-18
+Last updated: 2026-11-29
 
 Applies to the Chrome extension **Skip Ad** ("the extension").
 
@@ -55,6 +55,8 @@ The extension author does not receive, store, or sell this data. The extension h
 ## 3. Consent
 
 When you choose a provider, enter an API key, and click Connect, you are asking the extension to send the content needed for analysis to that provider. The first time you connect a custom endpoint, the browser asks separately whether to allow access to that address. If you decline, no request is sent to that address.
+
+When both the LLM and the decision model are configured, the review button sends the same analysis content to the other configured provider as well.
 
 You can withdraw consent at any time:
 
@@ -118,7 +120,7 @@ The extension follows the Chrome Web Store User Data Policy's Limited Use requir
 
 # Skip Ad 隐私政策与数据使用说明
 
-最后更新：2026-11-18
+最后更新：2026-11-29
 
 适用范围：Chrome 扩展 **Skip Ad**（以下简称“本扩展”）。
 
@@ -173,6 +175,8 @@ The extension follows the Chrome Web Store User Data Policy's Limited Use requir
 ## 3. 数据同意
 
 你在设置页选择服务商、填写 API Key 并点击“连接”，就表示你要求本扩展把分析所需内容发送给该服务商。首次连接自定义端点时，浏览器会单独询问是否允许访问该地址；拒绝后不会向该地址发送请求。
+
+同时配置 LLM 和决策模型后，点复核按钮会把同一份分析内容也发给你配置的另一个模型服务商。
 
 你可以随时收回同意：
 

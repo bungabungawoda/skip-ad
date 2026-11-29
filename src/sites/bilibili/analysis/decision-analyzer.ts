@@ -46,8 +46,8 @@ const DECISION_NOTES = [
 /** 提示词版本，参与缓存键。d3：用户改写的类型定义进入判定标准与类型选项。 */
 const DECISION_PROMPT_VERSION = "d3";
 
-/** 分析器实现版本（缓存键 analyzerVersion 段）。4：复核多轮置信度回算、未通过复核的平移结果丢弃、首尾只在贴边时吸附，旧结果不能复用。 */
-const BILIBILI_DECISION_ANALYZER_VERSION = "4";
+/** 分析器实现版本（缓存键 analyzerVersion 段）。5：逐句连续命中的长候选不再被整段低分静默丢弃。 */
+const BILIBILI_DECISION_ANALYZER_VERSION = "5";
 
 const MAX_DANMAKU_PER_BUCKET = 6;
 
@@ -199,6 +199,7 @@ export async function analyzeVideoWithDecision(
   const result: AnalysisResult = {
     videoKey: cacheKey,
     video: resultVideoKey,
+    source: "decision",
     mode: data.mode,
     segments,
     warnings,

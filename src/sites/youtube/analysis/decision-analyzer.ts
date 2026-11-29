@@ -32,8 +32,8 @@ const DECISION_NOTES = [
 
 /** d3：用户改写的类型定义进入判定标准与类型选项。 */
 const DECISION_PROMPT_VERSION = "d3";
-/** 2：复核多轮置信度回算、未通过复核的平移结果丢弃、首尾只在贴边时吸附，旧结果不能复用。 */
-const YOUTUBE_DECISION_ANALYZER_VERSION = "2";
+/** 3：逐句连续命中的长候选不再被整段低分静默丢弃，旧结果不能复用。 */
+const YOUTUBE_DECISION_ANALYZER_VERSION = "3";
 
 /** 不同字幕失败原因在界面上分开显示，决策链不能把它们都叫成「没数据」。 */
 function warningForMissingTranscript(
@@ -100,6 +100,7 @@ export async function analyzeVideoWithDecision(
     return {
       videoKey: "",
       video: { site: "youtube", videoId: input.videoId, partId: "main" },
+      source: "decision",
       mode: "full",
       segments: [],
       warnings: warningForMissingTranscript(transcript),
@@ -153,6 +154,7 @@ export async function analyzeVideoWithDecision(
   const result: AnalysisResult = {
     videoKey: cacheKey,
     video: videoKey,
+    source: "decision",
     mode: "full",
     segments: pipeline.segments,
     warnings: [

@@ -358,6 +358,96 @@ describe("PopupBody 按状态选卡片", () => {
     expect(message?.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   });
 
+  it("两个模型都配置时显示复核按钮并发出复核命令", () => {
+    const onCommand = vi.fn(async () => true);
+    const el = render(
+      <PopupBody
+        phase="ready"
+        ui={ui({
+          phase: "ready",
+          durationSec: 300,
+          segments: [{ segment: sponsorSegment(10, 20), policy: "auto" }]
+        })}
+        issue={null}
+        showList
+        canReview
+        {...handlers}
+        onCommand={onCommand}
+      />
+    );
+    const button = [...el.querySelectorAll("button")].find((node) =>
+      node.textContent?.includes("用另一个模型复核")
+    );
+    expect(button).toBeTruthy();
+    expect(el.textContent).toContain("两个模型都跑一遍再合并");
+    act(() => button?.click());
+    expect(onCommand).toHaveBeenCalledWith("review");
+  });
+
+  it("复核完成后按钮禁用并显示已复核", () => {
+    const el = render(
+      <PopupBody
+        phase="ready"
+        ui={ui({
+          phase: "ready",
+          reviewed: true,
+          durationSec: 300,
+          segments: [{ segment: sponsorSegment(10, 20), policy: "auto" }]
+        })}
+        issue={null}
+        showList
+        canReview
+        {...handlers}
+      />
+    );
+    const button = [...el.querySelectorAll("button")].find((node) =>
+      node.textContent?.includes("已复核")
+    );
+    expect(button).toBeTruthy();
+    expect(button?.disabled).toBe(true);
+  });
+
+  it("复核进行中时禁用复核并保留取消入口", () => {
+    const el = render(
+      <PopupBody
+        phase="analyzing"
+        ui={ui({
+          phase: "analyzing",
+          durationSec: 300,
+          segments: [{ segment: sponsorSegment(10, 20), policy: "auto" }]
+        })}
+        issue={null}
+        showList
+        canReview
+        {...handlers}
+      />
+    );
+    const review = [...el.querySelectorAll("button")].find((node) =>
+      node.textContent?.includes("用另一个模型复核")
+    );
+    const cancel = [...el.querySelectorAll("button")].find((node) =>
+      node.textContent?.includes("取消分析")
+    );
+    expect(review?.disabled).toBe(true);
+    expect(cancel).toBeTruthy();
+  });
+
+  it("只配置一个模型时不显示复核按钮", () => {
+    const el = render(
+      <PopupBody
+        phase="ready"
+        ui={ui({
+          durationSec: 300,
+          segments: [{ segment: sponsorSegment(10, 20), policy: "auto" }]
+        })}
+        issue={null}
+        showList
+        {...handlers}
+      />
+    );
+    expect(el.textContent).not.toContain("用另一个模型复核");
+  });
+
   it("分析中显示进度与取消", () => {
     const el = render(
       <PopupBody

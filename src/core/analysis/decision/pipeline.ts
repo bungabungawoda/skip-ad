@@ -87,6 +87,12 @@ const DECISION = {
   verifyNeighborThreshold: 0.5,
   /** 复核最多跑几轮（每轮可以向外扩一句）。 */
   maxVerifyRounds: 2,
+  /** 逐句证据兜底：候选段至少这么长，才可能是整段复核看不准的混合长广告。 */
+  verifyUnitFallbackSeconds: 60,
+  /** 逐句证据兜底：连续命中的台词至少占这么多，才压过整段复核的低分。 */
+  verifyUnitFallbackRatio: 0.8,
+  /** 逐句证据兜底：命中台词太少时，一条长字幕也可能凑出高比例。 */
+  verifyUnitFallbackMinUnits: 8,
   /** 边界四选一的单位长度；1 表示逐秒判断。 */
   boundaryUnitSeconds: 1,
   /** 边界四选一的最低置信度：低于它的 start/end 不认。 */
@@ -325,6 +331,24 @@ async function locateBySeconds(
 interface LocatedSegment {
   range: TimeRange;
   confidence: number;
+  /**
+   * 定位来源。逐句定位有每句话自己的命中证据，整段复核偏低时仍可能是一个
+   * 混合型长广告；边界定位和平移兜底没有这层证据，不能套用同一个回退。
+   */
+  source: "boundary" | "units" | "fallback";
+  unitEvidence?: {
+    total: number;
+    ratio: number;
+  };
+}
+
+interface UnitLocatedSegment {
+  range: TimeRange;
+  confidence: number;
+  unitEvidence: {
+    total: number;
+    ratio: number;
+  };
 }
 
 /**
@@ -344,7 +368,7 @@ async function locate(
     [...fine.windows].reverse().find((window) => window.end <= run.end + 0.01) ??
     fine.windows[fine.windows.length - 1];
   if (!first || !last) {
-    return { range: run, confidence: 0 };
+    return { range: run, confidence: 0, source: "fallback" };
   }
 
   const startBracket: TimeRange = {
@@ -370,7 +394,8 @@ async function locate(
         start: snapStart ? 0 : boundary.range.start,
         end: snapEnd ? duration : boundary.range.end
       },
-      confidence: boundary.confidence
+      confidence: boundary.confidence,
+      source: "boundary"
     };
   }
 
@@ -395,7 +420,7 @@ async function locate(
 
   const located = await locateByUnits(client, units, run, input, signal, cues.length > 0);
   if (!located) {
-    return { range: { start: run.start, end: run.end }, confidence: 0 };
+    return { range: { start: run.start, end: run.end }, confidence: 0, source: "fallback" };
   }
   const snapStart = atVideoStart && located.range.start <= DECISION.videoEdgeSnapSeconds;
   const snapEnd = atVideoEnd && located.range.end >= duration - DECISION.videoEdgeSnapSeconds;
@@ -404,7 +429,9 @@ async function locate(
       start: snapStart ? 0 : located.range.start,
       end: snapEnd ? duration : located.range.end
     },
-    confidence: located.confidence
+    confidence: located.confidence,
+    source: "units",
+    unitEvidence: located.unitEvidence
   };
 }
 
@@ -462,7 +489,7 @@ async function locateByUnits(
   input: DecisionAnalysisInput,
   signal: AbortSignal | undefined,
   isCue: boolean
-): Promise<{ range: TimeRange; confidence: number } | undefined> {
+): Promise<UnitLocatedSegment | undefined> {
   const center = (run.start + run.end) / 2;
   const selected = pickUnitsAroundCenter(units, center);
   const questions = buildUnitQuestions(selected, isCue);
@@ -497,8 +524,19 @@ async function locateByUnits(
   const endCue = selected[high];
   if (!startCue || !endCue) return undefined;
   // 置信度取片段内几句台词的平均概率：比细扫窗口的均值更能反映这一段本身。
-  const confidence = average(probabilities.slice(low, high + 1));
-  return { range: { start: startCue.start, end: endCue.end }, confidence };
+  const runProbabilities = probabilities.slice(low, high + 1);
+  const total = runProbabilities.length;
+  const confidence = average(runProbabilities);
+  return {
+    range: { start: startCue.start, end: endCue.end },
+    confidence,
+    unitEvidence: {
+      total,
+      ratio:
+        runProbabilities.filter((probability) => probability >= DECISION.scanThreshold).length /
+        Math.max(1, total)
+    }
+  };
 }
 
 interface VerifiedSegment {
@@ -574,11 +612,13 @@ async function verifySegment(
 ): Promise<VerifiedSegment | undefined> {
   let range = located.range;
   let kind: SegmentKind = "unknown";
+  let lastWhole = 0;
   /** 最近一轮整段复核实际覆盖且通过的范围：扩句后的复核失败就回退到这里。 */
   let trusted: VerifiedSegment | undefined;
   for (let round = 0; round < DECISION.maxVerifyRounds; round += 1) {
     const answers = await verifyOnce(client, range, input, signal);
     const whole = answers.whole;
+    lastWhole = whole;
     kind = answers.kind ?? kind;
     const outcome = applyVerify({
       segment: range,
@@ -593,7 +633,7 @@ async function verifySegment(
     if (!outcome) {
       // 扩句被新证据否定时，上一轮整段复核仍然有效：回退到那一轮的范围，
       // 不把整段丢掉。首轮就不过说明定位本身错了，维持丢弃语义。
-      return trusted;
+      return trusted ?? fallbackFromUnitEvidence(located, kind, lastWhole);
     }
     // 只有整段复核真正通过（whole >= 0.5）的窗口才值得回退；
     // 整段低分、靠邻句高分平移过来的窗口还没被确认，不能当成保底结果。
@@ -612,7 +652,33 @@ async function verifySegment(
   // 最后一轮又扩了一句但没有剩余轮次复核：只返回上一轮已经整段验证过的范围。
   // 如果所有轮次都没有通过整段复核，说明平移后的范围从未被确认，必须丢弃，
   // 不能让邻句高分带着一个低整段概率的结果进入自动跳。
-  return trusted;
+  return trusted ?? fallbackFromUnitEvidence(located, kind, lastWhole);
+}
+
+/**
+ * 逐句定位的长候选有自己的连续证据：大量相邻台词都被逐句判为广告时，
+ * 「整段是否全是广告」的低分通常来自混合内容，而不是候选段整体判错。
+ * 只对逐句定位、长度够、命中比例高的候选兜底；边界定位和邻句平移仍按原规则丢弃。
+ */
+function fallbackFromUnitEvidence(
+  located: LocatedSegment,
+  kind: SegmentKind,
+  whole: number
+): VerifiedSegment | undefined {
+  const evidence = located.unitEvidence;
+  if (located.source !== "units" || !evidence) return undefined;
+  if (located.range.end - located.range.start < DECISION.verifyUnitFallbackSeconds) {
+    return undefined;
+  }
+  if (evidence.total < DECISION.verifyUnitFallbackMinUnits) return undefined;
+  if (evidence.ratio < DECISION.verifyUnitFallbackRatio) return undefined;
+  return {
+    range: located.range,
+    confidence: located.confidence,
+    kind,
+    whole,
+    rounds: DECISION.maxVerifyRounds
+  };
 }
 
 function buildSegment(

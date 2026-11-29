@@ -71,6 +71,10 @@ export interface AnalysisResult {
   videoKey: string;
   /** 分析结果对应的视频标识；partId 是站点元数据确定后的最终形态。 */
   video: VideoKey;
+  /** 产出这份结果的模型链；复核据此选择另一条。旧缓存可能没有这个字段。 */
+  source?: "llm" | "decision";
+  /** 这份结果是否已经用另一个模型复核过；复核后的结果会写回缓存。 */
+  reviewed?: boolean;
   mode: AnalysisMode;
   segments: Segment[];
   warnings: AnalysisWarning[];

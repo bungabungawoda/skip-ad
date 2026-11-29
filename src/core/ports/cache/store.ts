@@ -109,6 +109,8 @@ function compactResult(result: AnalysisResult): AnalysisResult {
   return {
     videoKey: result.videoKey,
     video: result.video,
+    ...(result.source ? { source: result.source } : {}),
+    ...(result.reviewed ? { reviewed: true } : {}),
     mode: result.mode,
     segments: result.segments.map(compactSegment),
     warnings: result.warnings.map((warning) => ({

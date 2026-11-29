@@ -81,6 +81,19 @@ function makeDeferredAnalyzer(): AnalyzerHarness {
   return { analyzer, calls };
 }
 
+function makeReviewAnalyzer(
+  primary: AnalysisResult,
+  reviewed: () => Promise<AnalysisResult>
+): {
+  analyzer: SegmentAnalyzer;
+  analyze: ReturnType<typeof vi.fn>;
+  review: ReturnType<typeof vi.fn>;
+} {
+  const analyze = vi.fn<SegmentAnalyzer["analyze"]>(async () => primary);
+  const review = vi.fn<NonNullable<SegmentAnalyzer["review"]>>(reviewed);
+  return { analyzer: { analyze, review }, analyze, review };
+}
+
 function makeSettings(overrides: Partial<RuntimeSettings> = {}): RuntimeSettings {
   return {
     policy: DEFAULT_POLICY,
@@ -364,6 +377,83 @@ describe("重新分析", () => {
     harness.calls[1]?.deferred.resolve(analysisResult([segment(200, 220)]));
     await flushMicrotasks();
     expect(controller.snapshot().segments[0]?.segment).toMatchObject({ start: 200, end: 220 });
+  });
+});
+
+describe("复核", () => {
+  it("复核成功后合并结果并标记已复核", async () => {
+    const video = makeVideo(0);
+    const primary = analysisResult([segment(100, 120)]);
+    const merged = {
+      ...analysisResult([segment(100, 120), segment(200, 220)]),
+      reviewed: true
+    };
+    const harness = makeReviewAnalyzer(primary, async () => merged);
+    const controller = makeController({
+      adapter: makeAdapter(video),
+      analyzer: harness.analyzer
+    });
+
+    controller.tick();
+    await flushMicrotasks();
+    expect(controller.snapshot().segments).toHaveLength(1);
+
+    await controller.handleCommand({ type: "ui.command", command: "review" });
+    await flushMicrotasks();
+
+    expect(harness.analyze).toHaveBeenCalledTimes(1);
+    expect(harness.review).toHaveBeenCalledTimes(1);
+    const ui = controller.snapshot();
+    expect(ui.segments.map((view) => view.segment.start)).toEqual([100, 200]);
+    expect(ui.reviewed).toBe(true);
+    expect(ui.phase).toBe("ready");
+
+    const sendMessage = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    const cacheSet = sendMessage.mock.calls.find(
+      ([request]) => (request as { type?: string }).type === "cache.set"
+    );
+    expect(cacheSet?.[0]).toMatchObject({
+      type: "cache.set",
+      key: "vk",
+      entry: { result: { reviewed: true } }
+    });
+  });
+
+  it("复核失败时保留原结果，只把失败原因交给界面", async () => {
+    const video = makeVideo(0);
+    const harness = makeReviewAnalyzer(
+      analysisResult([segment(100, 120)]),
+      async () => {
+        throw new Error("复核模型超时");
+      }
+    );
+    const controller = makeController({
+      adapter: makeAdapter(video),
+      analyzer: harness.analyzer
+    });
+
+    controller.tick();
+    await flushMicrotasks();
+    await expect(
+      controller.handleCommand({ type: "ui.command", command: "review" })
+    ).rejects.toThrow("复核模型超时");
+    await flushMicrotasks();
+
+    const ui = controller.snapshot();
+    expect(ui.segments).toHaveLength(1);
+    expect(ui.reviewed).toBe(false);
+    expect(ui.phase).toBe("ready");
+    expect(ui.error).toBeNull();
+  });
+
+  it("还没有分析结果时拒绝复核", async () => {
+    const video = makeVideo(0);
+    const controller = makeController({ adapter: makeAdapter(video), analyzer: null });
+    controller.tick();
+    await flushMicrotasks();
+    await expect(
+      controller.handleCommand({ type: "ui.command", command: "review" })
+    ).rejects.toThrow("还没有分析结果");
   });
 });
 

@@ -73,7 +73,7 @@ const zh = {
 
   "decision.title": "决策模型",
   "decision.description":
-    "填了完整接口地址就启用决策模型，支持 Google Gemini 和 TypeSafe。地址留空就只用 LLM。两个都填时，由下面的开关决定先用哪一条；选中的那条请求失败时会报错，不会自动换成另一条。",
+    "填了完整接口地址就启用决策模型，支持 Google Gemini 和 TypeSafe。地址留空就只用 LLM。两个都填时，由下面的开关决定先用哪一条；选中的那条请求失败时会报错，不会自动换成另一条。两个都配置后，视频弹窗会出现复核按钮，可以手动让另一个模型再跑一遍。",
   "decision.usedByBoth": "决策模型对哔哩哔哩和 YouTube 都生效。",
   "decision.endpoint": "接口地址",
   "decision.endpointHint":
@@ -241,6 +241,10 @@ const zh = {
   "popup.footer.openSettings": "打开设置",
   "popup.footer.stats":
     "本次已跳过 {count} 段 · 共 {seconds} 秒 · 撤销 {undos} 次 · 数据只存本机",
+  "popup.review.action": "用另一个模型复核",
+  "popup.review.done": "已复核",
+  "popup.review.hint":
+    "两个模型都跑一遍再合并。两个都判定的片段置信度更高；只有一个模型找到的片段也会保留。",
   "popup.empty.connecting": "正在连接内容脚本",
   "popup.empty.connectingHint": "稍等片刻，或刷新 B 站视频页。",
   "popup.analyzing.title": "分析中",
@@ -338,6 +342,11 @@ const zh = {
   "ui.commandFailed": "操作没有生效，请重试",
   "ui.analysisUnavailable": "分析器或视频标识缺失",
   "ui.reanalyzeCacheFailed": "旧缓存没有清掉，本次没有重新分析；请重试",
+  "review.needBoth": "需要同时配置 LLM 和决策模型才能复核",
+  "review.noResult": "还没有分析结果，无法复核",
+  "review.busy": "正在分析，稍后再复核",
+  "review.unavailable": "当前不能复核，请稍后再试",
+  "review.failed": "复核没有完成，已保留原结果",
   "ui.noTab": "找不到当前标签页",
   "ui.unsupportedPage": "当前页面不是支持的视频页",
   "ui.noContentResult": "内容脚本没有返回结果，刷新页面后重试",
@@ -436,7 +445,7 @@ const en: Record<MessageKey, string> = {
 
   "decision.title": "Decision model",
   "decision.description":
-    "Enter a full endpoint URL to enable the decision model (Google Gemini or TypeSafe). Leave it empty to use only the LLM. When both are configured, the switch below decides which one runs first. If the selected one fails, analysis stops and does not fall back.",
+    "Enter a full endpoint URL to enable the decision model (Google Gemini or TypeSafe). Leave it empty to use only the LLM. When both are configured, the switch below decides which one runs first. If the selected one fails, analysis stops and does not fall back. With both configured, the video popup also shows a review button that runs the other model once more.",
   "decision.usedByBoth": "The decision model applies to both Bilibili and YouTube.",
   "decision.endpoint": "Endpoint URL",
   "decision.endpointHint":
@@ -619,6 +628,10 @@ const en: Record<MessageKey, string> = {
   "popup.footer.openSettings": "Open settings",
   "popup.footer.stats":
     "Skipped {count} segments · {seconds}s · {undos} undos · stored only on this device",
+  "popup.review.action": "Review with the other model",
+  "popup.review.done": "Reviewed",
+  "popup.review.hint":
+    "Runs both models and merges the results. Segments both models find are more confident; segments only one model finds are kept too.",
   "popup.empty.connecting": "Connecting to the content script",
   "popup.empty.connectingHint": "Wait a moment, or refresh the Bilibili video page.",
   "popup.analyzing.title": "Analyzing",
@@ -727,6 +740,11 @@ const en: Record<MessageKey, string> = {
   "ui.analysisUnavailable": "The analyzer or video identifier is missing",
   "ui.reanalyzeCacheFailed":
     "The old cache could not be cleared, so this analysis did not restart. Try again.",
+  "review.needBoth": "Review requires both the LLM and the decision model",
+  "review.noResult": "There is no analysis result to review yet",
+  "review.busy": "Analysis is running. Review again when it finishes.",
+  "review.unavailable": "Review is not available right now. Try again later.",
+  "review.failed": "Review did not finish. The previous result is kept.",
   "ui.noTab": "Could not find the current tab",
   "ui.unsupportedPage": "This page is not a supported video page",
   "ui.noContentResult":

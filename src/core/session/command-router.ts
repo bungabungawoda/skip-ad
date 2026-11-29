@@ -25,6 +25,7 @@ interface CommandHost {
   markNotAd(key: string | undefined): Promise<boolean | void>;
   cancelAnalysis(): void;
   reanalyze(): Promise<CommandFailure | void>;
+  review(): Promise<CommandFailure | void>;
 }
 
 /** Popup 命令的路由：把「哪个键对应哪个动作」从会话生命周期里拿出来。 */
@@ -80,6 +81,7 @@ export class CommandRouter {
     markNotAd: (request) => this.host.markNotAd(request.key),
     undoSkip: (request) => this.undoByKey(request.key),
     cancelAnalysis: () => this.host.cancelAnalysis(),
-    reanalyze: () => this.host.reanalyze()
+    reanalyze: () => this.host.reanalyze(),
+    review: () => this.host.review()
   };
 }

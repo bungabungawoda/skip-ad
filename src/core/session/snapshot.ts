@@ -40,6 +40,7 @@ function applyResultState(state: UiState, session: Session): void {
   state.warnings = session.result?.warnings.map((warning) => warning.code) ?? [];
   state.segments = session.views;
   state.incomplete = session.result ? hasIncompleteWarnings(session.result.warnings) : false;
+  state.reviewed = session.reviewed;
 }
 
 function applyPhase(state: UiState, session: Session): void {

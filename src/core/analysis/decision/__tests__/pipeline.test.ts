@@ -213,6 +213,38 @@ describe("决策流程", () => {
     expect(result.segments).toEqual([]);
   });
 
+  it("长段逐句连续命中时，整段复核偏低也不丢弃", async () => {
+    const adStart = 924;
+    const adEnd = 1025;
+    const base = fakeDecisionModel([[adStart, adEnd]]);
+    let verifyRounds = 0;
+    const client: DecisionClient = {
+      async decide(request) {
+        const result = await base.decide(request);
+        for (const [key, question] of Object.entries(request.questions)) {
+          if (isBoundaryChoice(question)) {
+            result.answers[key] = {
+              type: "choice",
+              choice: "none",
+              probabilities: { none: 0.95 },
+              confidence: 0.95
+            };
+          }
+        }
+        if (request.questions.whole) {
+          const whole = verifyRounds++ === 0 ? 0.341 : 0.145;
+          result.answers.whole = { type: "noul", noul: whole, confidence: whole };
+        }
+        return result;
+      }
+    };
+
+    const result = await analyzeWithDecisions(input(1100), { client });
+
+    expect(result.segments).toHaveLength(1);
+    expect(result.segments[0]).toMatchObject({ start: 920, end: 1025, kind: "sponsor" });
+  });
+
   it("首轮整段低分、平移后复核通过时，仍返回复核过的范围", async () => {
     let verifyRounds = 0;
     const base = fakeDecisionModel([[100, 150]], { whole: 0.95, neighbors: 0.9 });

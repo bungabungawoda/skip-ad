@@ -158,6 +158,7 @@ export async function analyzeVideo(
     return {
       videoKey: cacheKey,
       video: resultVideoKey,
+      source: "llm",
       mode: data.mode,
       segments: [],
       warnings: data.warnings,
@@ -241,6 +242,7 @@ export async function analyzeVideo(
   const result: AnalysisResult = {
     videoKey: cacheKey,
     video: resultVideoKey,
+    source: "llm",
     mode: data.mode,
     segments: merged,
     warnings,

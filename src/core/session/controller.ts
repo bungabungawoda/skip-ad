@@ -153,7 +153,8 @@ export class SessionController {
       findSegmentByKey: (key) => this.findSegmentByKey(key),
       markNotAd: (key) => this.markNotAdByKey(key),
       cancelAnalysis: () => this.cancelAnalysis(),
-      reanalyze: () => this.reanalyze()
+      reanalyze: () => this.reanalyze(),
+      review: () => this.review()
     });
   }
 
@@ -335,6 +336,7 @@ export class SessionController {
 
   private applyResult(result: AnalysisResult, startedAt: number): void {
     this.session.result = result;
+    this.session.reviewed = result.reviewed === true;
     this.reevaluate();
     void this.loadIgnoredKeys(result.video);
     const llmFailed = result.warnings.find((warning) => warning.code === "llm_failed");
@@ -475,6 +477,36 @@ export class SessionController {
     });
   }
 
+  /**
+   * 调另一个模型复核主结果。复核期间保留主结果，只更新进度；
+   * 不接收增量结果，避免用只跑了一半的复核覆盖已经展示的片段。
+   */
+  private async callReviewer(
+    session: Session,
+    video: HTMLVideoElement,
+    run: RunHandle
+  ): Promise<AnalysisResult | null> {
+    const analyzer = this.analyzer;
+    const videoKey = session.videoKey;
+    const primary = session.result;
+    if (!analyzer?.review || !videoKey || !primary) return null;
+    return analyzer.review(
+      {
+        video: videoKey,
+        currentTime: video.currentTime,
+        signal: run.controller.signal,
+        evidenceSignal: run.controller.signal,
+        isCancelled: () => this.session !== session || session.runToken !== run.token,
+        onProgress: (done, total) => {
+          if (this.session !== session || session.runToken !== run.token) return;
+          session.progress = { done, total };
+          this.publish();
+        }
+      },
+      primary
+    );
+  }
+
   private handleRunFailure(error: unknown, run: RunHandle, video: HTMLVideoElement): void {
     // 切换视频复用同一 video 元素时，旧分析的失败不能写进新会话。
     if (!canApplyResult(this.runSnapshot(), run.token, video)) {
@@ -579,6 +611,48 @@ export class SessionController {
     this.skip.setAuto([]);
     session.analyzing = false;
     void this.runAnalysis(video, true);
+  }
+
+  /**
+   * 手动复核：用主结果之外的另一个模型再跑一遍，再合并结果。
+   * 复核失败时不覆盖原结果，只把失败原因返回给 Popup。
+   */
+  private async review(): Promise<CommandFailure | void> {
+    const session = this.session;
+    const video = session.video;
+    if (!video || !this.active) return;
+    if (!session.result) return { ok: false, message: t("review.noResult") };
+    if (!this.analyzer?.review) {
+      return { ok: false, message: t("review.unavailable") };
+    }
+    if (session.analyzing) return { ok: false, message: t("review.busy") };
+
+    const run = this.beginRun(video);
+    if (!run) return { ok: false, message: t("review.unavailable") };
+    try {
+      if (!(await this.prepareRun(session, video, run.token))) {
+        return canApplyResult(this.runSnapshot(), run.token, video)
+          ? { ok: false, message: t("review.unavailable") }
+          : undefined;
+      }
+      const merged = await this.callReviewer(session, video, run);
+      if (!merged || !canApplyResult(this.runSnapshot(), run.token, video)) return;
+      this.applyResult(merged, run.startedAt);
+      // 复核结果写回主结果的缓存键，重新打开视频时仍然是最新结果。
+      if (merged.videoKey) {
+        await createRuntimeCache().set(merged.videoKey, {
+          result: merged,
+          createdAt: Date.now()
+        });
+      }
+    } catch (error) {
+      if (!canApplyResult(this.runSnapshot(), run.token, video)) return;
+      const message = errorText(error, t("review.failed"));
+      logWarn("复核失败，保留原结果", { message });
+      return { ok: false, message };
+    } finally {
+      this.settleRun(run);
+    }
   }
 
   private listenForUiMessages(): void {

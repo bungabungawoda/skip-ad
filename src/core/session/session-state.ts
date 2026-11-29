@@ -31,6 +31,8 @@ export interface Session {
   abort: AbortController | null;
   /** 主分析从开始到拿到结果的墙钟耗时；还没有结果时为 null。 */
   mainElapsedMs: number | null;
+  /** 本轮结果是否已经用另一个模型复核过。 */
+  reviewed: boolean;
   /** 「不是广告」标记；同一视频重新分析时保留。 */
   ignoredKeys: Set<string>;
 }
@@ -58,6 +60,7 @@ export function initialSession(href: string, previous?: Session): Session {
     cancelled: false,
     abort: null,
     mainElapsedMs: null,
+    reviewed: false,
     ignoredKeys: new Set()
   };
 }
@@ -70,4 +73,5 @@ export function clearAnalysis(session: Session): void {
   session.progress = null;
   session.error = null;
   session.mainElapsedMs = null;
+  session.reviewed = false;
 }
