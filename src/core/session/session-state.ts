@@ -35,6 +35,16 @@ export interface Session {
   reviewed: boolean;
   /** 「不是广告」标记；同一视频重新分析时保留。 */
   ignoredKeys: Set<string>;
+  /** 最近一次读到的播放器时长；试看流换完整流时它会明显变长。 */
+  playerDuration: number;
+  /** 上次采样播放器时长的时刻；null 表示还没采样过。 */
+  lastMediaDurationSampleAt: number | null;
+  /** 时长跃升前的播放器时长；分析途中解锁时用它判断上一轮读的是不是试看流。 */
+  mediaJumpFrom: number;
+  /** 播放器时长已经跃升；等本轮分析结束后再判断要不要补一次。 */
+  mediaDurationJumped: boolean;
+  /** 播放器时长跃升到完整长度后要强制重跑一次；试看解锁时 URL 不会变。 */
+  pendingMediaReanalysis: boolean;
 }
 
 /** 新会话：站点开关与策略沿用上一代，其余全部重置。 */
@@ -61,7 +71,12 @@ export function initialSession(href: string, previous?: Session): Session {
     abort: null,
     mainElapsedMs: null,
     reviewed: false,
-    ignoredKeys: new Set()
+    ignoredKeys: new Set(),
+    playerDuration: 0,
+    lastMediaDurationSampleAt: null,
+    mediaJumpFrom: 0,
+    mediaDurationJumped: false,
+    pendingMediaReanalysis: false
   };
 }
 
@@ -74,4 +89,9 @@ export function clearAnalysis(session: Session): void {
   session.error = null;
   session.mainElapsedMs = null;
   session.reviewed = false;
+  session.playerDuration = 0;
+  session.lastMediaDurationSampleAt = null;
+  session.mediaJumpFrom = 0;
+  session.mediaDurationJumped = false;
+  session.pendingMediaReanalysis = false;
 }

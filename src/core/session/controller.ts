@@ -23,7 +23,10 @@ import {
 } from "../ports/runtime-client";
 import {
   canApplyResult,
+  mediaDurationJumped,
+  shouldSampleMediaDuration,
   shouldClearRun,
+  shouldRetryAfterMediaDurationJump,
   shouldStartAnalysis,
   type RunSnapshot
 } from "../ports/run-guard";
@@ -337,6 +340,21 @@ export class SessionController {
   private applyResult(result: AnalysisResult, startedAt: number): void {
     this.session.result = result;
     this.session.reviewed = result.reviewed === true;
+    if (this.session.mediaDurationJumped) {
+      // 时长跃升可能发生在上一轮分析途中；那一轮结束时才知道它是否只拿到弹幕。
+      this.session.mediaDurationJumped = false;
+      this.session.pendingMediaReanalysis = shouldRetryAfterMediaDurationJump({
+        resultPresent: true,
+        resultMode: result.mode,
+        resultDurationSec: result.durationSec,
+        previousDuration: this.session.mediaJumpFrom,
+        currentDuration: this.session.playerDuration
+      });
+      this.session.mediaJumpFrom = 0;
+    } else if (result.mode === "full") {
+      // 复核等在途结果已经拿到字幕全文时，不需要再为解锁补跑。
+      this.session.pendingMediaReanalysis = false;
+    }
     this.reevaluate();
     void this.loadIgnoredKeys(result.video);
     const llmFailed = result.warnings.find((warning) => warning.code === "llm_failed");
@@ -384,6 +402,10 @@ export class SessionController {
 
     session.analyzing = true;
     session.cancelled = false;
+    // 新的一轮会重新取证据，之前观察到的时长跃升已经包含在这轮里。
+    session.mediaJumpFrom = 0;
+    session.mediaDurationJumped = false;
+    session.pendingMediaReanalysis = false;
     session.progress = { done: 0, total: 0 };
     session.error = null;
     session.mainElapsedMs = null;
@@ -568,6 +590,9 @@ export class SessionController {
     session.cancelled = true;
     session.analyzing = false;
     session.progress = null;
+    session.mediaJumpFrom = 0;
+    session.mediaDurationJumped = false;
+    session.pendingMediaReanalysis = false;
     // 直接中断在途 LLM 请求，而不是等它跑完再丢结果。
     session.abort?.abort();
     session.abort = null;
@@ -698,6 +723,41 @@ export class SessionController {
     }
   }
 
+  /**
+   * 每 5 秒记录一次播放器时长。试看流换成完整流时，站点只重载播放器，
+   * 不换 <video> 也不改 URL；时长变到接口给出的完整长度是内容脚本能看到的最直接信号。
+   */
+  private observeMediaDuration(video: HTMLVideoElement): void {
+    const session = this.session;
+    if (this.platformAd?.shouldSuspendSegments()) return;
+    const now = Date.now();
+    if (!shouldSampleMediaDuration(session.lastMediaDurationSampleAt, now)) return;
+    session.lastMediaDurationSampleAt = now;
+    const duration = video.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const previous = session.playerDuration;
+    session.playerDuration = duration;
+    if (mediaDurationJumped(previous, duration)) {
+      session.mediaJumpFrom = previous;
+      const retry = shouldRetryAfterMediaDurationJump({
+        resultPresent: session.result !== null,
+        resultMode: session.result?.mode ?? null,
+        resultDurationSec: session.result?.durationSec ?? 0,
+        previousDuration: previous,
+        currentDuration: duration
+      });
+      // 没有结果时说明分析正在途中，等它结束再判断；有完整字幕则不需要补跑。
+      session.mediaDurationJumped = session.result === null;
+      session.pendingMediaReanalysis = retry;
+      if (retry) {
+        logInfo("播放器时长变长，准备绕过缓存重新分析", {
+          previous,
+          current: duration
+        });
+      }
+    }
+  }
+
   /** 轮询入口：URL 变化重建会话，播放器替换时重绑，到点发起分析。 */
   tick(): void {
     // 页面已经被新实例接管：旧内容脚本必须停下，否则两个控制器会抢同一个播放器。
@@ -738,6 +798,13 @@ export class SessionController {
       this.ignoredLoadedFor = null;
       this.skip.bind(video);
       this.publish();
+    }
+    this.observeMediaDuration(video);
+    if (this.session.pendingMediaReanalysis && !this.session.analyzing) {
+      this.session.pendingMediaReanalysis = false;
+      // 试看结果可能已经写进缓存，必须强制重跑，否则会直接拿回只有弹幕的旧结果。
+      void this.runAnalysis(video, true);
+      return;
     }
     if (
       shouldStartAnalysis({

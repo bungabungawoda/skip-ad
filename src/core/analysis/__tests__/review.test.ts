@@ -21,7 +21,7 @@ function result(
 }
 
 describe("复核结果合并", () => {
-  it("两个模型命中同一段时保留主边界，并提高置信度、合并证据", () => {
+  it("两个模型命中同一段时取两边更长的边界，并提高置信度、合并证据", () => {
     const primary = result([
       sponsorSegment(100, 120, { confidence: 0.8, evidence: ["主模型证据"] })
     ]);
@@ -39,8 +39,8 @@ describe("复核结果合并", () => {
     const merged = mergeReviewResults(primary, reviewer);
     expect(merged.segments).toHaveLength(1);
     expect(merged.segments[0]).toMatchObject({
-      start: 100,
-      end: 120,
+      start: 98,
+      end: 123,
       kind: "sponsor",
       confidence: 0.95,
       evidence: ["主模型证据", "复核证据"],
@@ -49,6 +49,23 @@ describe("复核结果合并", () => {
     // 合并不能改到主结果本身。
     expect(primary.segments[0]?.confidence).toBe(0.8);
     expect(primary.segments[0]?.evidence).toEqual(["主模型证据"]);
+  });
+
+  it("复核模型找到更早的起点时，最终结果跟着变长", () => {
+    const merged = mergeReviewResults(
+      result([sponsorSegment(981.74, 1026, { confidence: 1 })]),
+      result([sponsorSegment(886, 1025, { confidence: 0.98 })], { source: "llm" })
+    );
+    expect(merged.segments).toHaveLength(1);
+    expect(merged.segments[0]).toMatchObject({ start: 886, end: 1026 });
+  });
+
+  it("更短的复核片段不会把主片段缩回去", () => {
+    const merged = mergeReviewResults(
+      result([sponsorSegment(100, 200, { confidence: 0.8 })]),
+      result([sponsorSegment(110, 150, { confidence: 0.95 })], { source: "llm" })
+    );
+    expect(merged.segments[0]).toMatchObject({ start: 100, end: 200 });
   });
 
   it("另一个模型新找到的片段会加入结果", () => {
@@ -80,7 +97,7 @@ describe("复核结果合并", () => {
     expect(merged.segments[0]?.confidence).toBe(0.8);
   });
 
-  it("同一条复核片段覆盖多段主结果时，每段只加一次置信度", () => {
+  it("同一条复核片段覆盖多段主结果时，合并成一段且只加一次置信度", () => {
     const merged = mergeReviewResults(
       result([
         sponsorSegment(100, 110, { confidence: 0.7 }),
@@ -88,7 +105,8 @@ describe("复核结果合并", () => {
       ]),
       result([sponsorSegment(99, 121, { confidence: 0.8 })], { source: "llm" })
     );
-    expect(merged.segments.map((segment) => segment.confidence)).toEqual([0.85, 0.85]);
+    expect(merged.segments).toHaveLength(1);
+    expect(merged.segments[0]).toMatchObject({ start: 99, end: 121, confidence: 0.85 });
   });
 
   it("沿用主分析的证据形态，并去重警告", () => {

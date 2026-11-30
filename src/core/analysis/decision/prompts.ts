@@ -23,12 +23,12 @@ export function buildInputPreamble(rubric: string, notes: string[] = []): string
 
 /** 粗扫：5 分钟一格。只问有没有出现，不问占多少。 */
 export function scanQuestion(range: TimeRange): string {
-  return `${formatClock(range.start)} 到 ${formatClock(range.end)} 这段时间里有没有出现付费广告？`;
+  return `${formatClock(range.start)} 到 ${formatClock(range.end)} 这段时间里有没有出现付费广告，或者是不是后面出现的品牌、产品广告的铺垫？`;
 }
 
 /** 细扫：30 秒一格。 */
 export function fineQuestion(range: TimeRange): string {
-  return `${formatClock(range.start)} 到 ${formatClock(range.end)} 这 ${Math.round(range.end - range.start)} 秒里有没有出现付费广告？`;
+  return `${formatClock(range.start)} 到 ${formatClock(range.end)} 这 ${Math.round(range.end - range.start)} 秒里有没有出现付费广告，或者是不是后面出现的品牌、产品广告的铺垫？`;
 }
 
 /**

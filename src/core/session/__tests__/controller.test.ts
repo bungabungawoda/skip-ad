@@ -11,6 +11,7 @@ import type {
 import type { PlatformAdAdapter } from "../../platform-ad/types";
 import type { RuntimeSettings } from "../../ports/messages";
 import { DEFAULT_POLICY } from "../../policy/policy";
+import { MEDIA_DURATION_SAMPLE_INTERVAL_MS } from "../../ports/run-guard";
 import type { SkipStats } from "../../ui/state";
 import { sponsorSegment as segment } from "../../../../tests/helpers/segments";
 import { makeVideo, tick } from "../../../../tests/helpers/video";
@@ -778,6 +779,141 @@ describe("切换视频", () => {
 
     oldRun?.onProgress?.(99, 100);
     expect(controller.snapshot().progress).toEqual({ done: 0, total: 0 });
+  });
+});
+
+describe("播放器原地换源", () => {
+  let now = 0;
+
+  beforeEach(() => {
+    now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+  });
+
+  function advance(ms: number): void {
+    now += ms;
+  }
+
+  it("试看流解锁为完整流后，自动绕过缓存重新分析", async () => {
+    const video = makeVideo(0, 680);
+    const harness = makeDeferredAnalyzer();
+    const controller = makeController({ adapter: makeAdapter(video), analyzer: harness.analyzer });
+
+    controller.tick();
+    await flushMicrotasks();
+    harness.calls[0]?.deferred.resolve({
+      ...analysisResult([], 2180),
+      mode: "danmaku",
+      warnings: [{ code: "subtitle_missing", message: "该视频没有可用字幕" }]
+    });
+    await flushMicrotasks();
+    expect(harness.calls).toHaveLength(1);
+
+    // 站点解锁成功后只调用 player.reload()，<video> 与 URL 都不换，时长变成完整版。
+    Object.defineProperty(video, "duration", { value: 2180, configurable: true });
+    advance(MEDIA_DURATION_SAMPLE_INTERVAL_MS);
+    controller.tick();
+    await flushMicrotasks();
+
+    expect(harness.calls).toHaveLength(2);
+    expect(harness.calls[1]?.run.force).toBe(true);
+    controller.stop();
+  });
+
+  it("已有字幕全文或时长只差一点时，不重复分析", async () => {
+    const fullVideo = makeVideo(0, 680);
+    const fullHarness = makeDeferredAnalyzer();
+    const fullController = makeController({
+      adapter: makeAdapter(fullVideo),
+      analyzer: fullHarness.analyzer
+    });
+    fullController.tick();
+    await flushMicrotasks();
+    fullHarness.calls[0]?.deferred.resolve(analysisResult([], 2180));
+    await flushMicrotasks();
+
+    Object.defineProperty(fullVideo, "duration", { value: 2180, configurable: true });
+    advance(MEDIA_DURATION_SAMPLE_INTERVAL_MS);
+    fullController.tick();
+    await flushMicrotasks();
+    expect(fullHarness.calls).toHaveLength(1);
+    fullController.stop();
+
+    const tinyVideo = makeVideo(0, 680);
+    const tinyHarness = makeDeferredAnalyzer();
+    const tinyController = makeController({
+      adapter: makeAdapter(tinyVideo),
+      analyzer: tinyHarness.analyzer
+    });
+    tinyController.tick();
+    await flushMicrotasks();
+    tinyHarness.calls[0]?.deferred.resolve({
+      ...analysisResult([], 2180),
+      mode: "danmaku"
+    });
+    await flushMicrotasks();
+
+    Object.defineProperty(tinyVideo, "duration", { value: 680.5, configurable: true });
+    advance(MEDIA_DURATION_SAMPLE_INTERVAL_MS);
+    tinyController.tick();
+    await flushMicrotasks();
+    expect(tinyHarness.calls).toHaveLength(1);
+    tinyController.stop();
+  });
+
+  it("时长跃升发生在分析途中时，等本轮结束后再补一次", async () => {
+    const video = makeVideo(0, 680);
+    const harness = makeDeferredAnalyzer();
+    const controller = makeController({ adapter: makeAdapter(video), analyzer: harness.analyzer });
+
+    controller.tick();
+    await flushMicrotasks();
+    expect(harness.calls).toHaveLength(1);
+
+    Object.defineProperty(video, "duration", { value: 2180, configurable: true });
+    advance(MEDIA_DURATION_SAMPLE_INTERVAL_MS);
+    controller.tick();
+    await flushMicrotasks();
+    expect(harness.calls).toHaveLength(1);
+
+    harness.calls[0]?.deferred.resolve({
+      ...analysisResult([], 2180),
+      mode: "danmaku"
+    });
+    await flushMicrotasks();
+    controller.tick();
+    await flushMicrotasks();
+
+    expect(harness.calls).toHaveLength(2);
+    expect(harness.calls[1]?.run.force).toBe(true);
+    controller.stop();
+  });
+
+  it("播放器时长最多每 5 秒检查一次", async () => {
+    const video = makeVideo(0, 680);
+    const harness = makeDeferredAnalyzer();
+    const controller = makeController({ adapter: makeAdapter(video), analyzer: harness.analyzer });
+
+    controller.tick();
+    await flushMicrotasks();
+    harness.calls[0]?.deferred.resolve({
+      ...analysisResult([], 2180),
+      mode: "danmaku"
+    });
+    await flushMicrotasks();
+    expect(harness.calls).toHaveLength(1);
+
+    Object.defineProperty(video, "duration", { value: 2180, configurable: true });
+    advance(MEDIA_DURATION_SAMPLE_INTERVAL_MS - 1);
+    controller.tick();
+    await flushMicrotasks();
+    expect(harness.calls).toHaveLength(1);
+
+    advance(1);
+    controller.tick();
+    await flushMicrotasks();
+    expect(harness.calls).toHaveLength(2);
+    controller.stop();
   });
 });
 

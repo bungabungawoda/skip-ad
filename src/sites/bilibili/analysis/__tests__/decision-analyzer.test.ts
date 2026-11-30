@@ -160,6 +160,34 @@ describe("决策模型分析器", () => {
     }
   });
 
+  it("判定标准把后段品牌口播前面的产品铺垫算进同一段广告", async () => {
+    const decision = fakeDecisionModel([[90, 120]]);
+    const inputs: string[] = [];
+    const recording = {
+      ...decision,
+      async decide(request: Parameters<typeof decision.decide>[0]) {
+        inputs.push(request.input.map((block) => block.text).join("\n"));
+        return decision.decide(request);
+      }
+    };
+    await analyzeVideoWithDecision(
+      { bvid: "BV1test", page: 1 },
+      makeDecisionDeps({ decision: recording })
+    );
+    expect(
+      inputs.some((text) => text.includes("铺垫") && text.includes("同一段广告"))
+    ).toBe(true);
+    expect(
+      decision.calls
+        .flatMap((call) => Object.values(call))
+        .some(
+          (question) =>
+            question.type === "noul" &&
+            question.instructions.includes("是不是后面出现的品牌、产品广告的铺垫")
+        )
+    ).toBe(true);
+  });
+
   it("没有字幕轨时退到仅弹幕模式，仍然能判出片段", async () => {
     const client: BiliClient = makeClient({
       getPlayer: vi.fn(async (): Promise<PlayerInfo> => ({

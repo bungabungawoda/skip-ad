@@ -71,4 +71,31 @@ describe("YouTube 决策分析器", () => {
     });
     expect(result.durationSec).toBeGreaterThan(0);
   });
+
+  it("判定标准把后段品牌口播前面的产品铺垫算进同一段广告", async () => {
+    document.body.innerHTML = `<script>var ytInitialPlayerResponse = ${JSON.stringify({
+      videoDetails: { videoId: "abc", lengthSeconds: "120" }
+    })};</script>`;
+    const decision = fakeDecisionModel(ADS);
+    const inputs: string[] = [];
+    const recording = {
+      ...decision,
+      async decide(request: Parameters<typeof decision.decide>[0]) {
+        inputs.push(request.input.map((block) => block.text).join("\n"));
+        return decision.decide(request);
+      }
+    };
+    const analyzer = createYouTubeAdapter().createDecisionAnalyzer?.({
+      ...services(),
+      decision: recording
+    });
+    await analyzer!.analyze({
+      video: { site: "youtube", videoId: "abc", partId: "main" },
+      currentTime: 0,
+      signal: new AbortController().signal
+    });
+    expect(
+      inputs.some((text) => text.includes("铺垫") && text.includes("同一段广告"))
+    ).toBe(true);
+  });
 });
